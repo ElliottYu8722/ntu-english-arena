@@ -184,7 +184,8 @@
         backupCode: u.backupCode || backupCode,
         name: u.name || '挑戰者',
         seal: u.seal || '學',
-        mistakes: Array.isArray(u.mistakes) ? u.mistakes : null
+        mistakes: Array.isArray(u.mistakes) ? u.mistakes : null,
+        bookmarks: Array.isArray(u.bookmarks) ? u.bookmarks : null
       };
     },
 
@@ -223,6 +224,22 @@
       if (!db || !uid) return null;
       try {
         const snap = await db.ref(`users/${uid}/mistakes`).once('value');
+        const val = snap.val();
+        return Array.isArray(val) ? val : null;
+      } catch { return null; }
+    },
+
+    async syncBookmarks(uid, bookmarkArray) {
+      if (!db || !uid) return;
+      try {
+        await db.ref(`users/${uid}/bookmarks`).set(bookmarkArray);
+      } catch {}
+    },
+
+    async fetchBookmarks(uid) {
+      if (!db || !uid) return null;
+      try {
+        const snap = await db.ref(`users/${uid}/bookmarks`).once('value');
         const val = snap.val();
         return Array.isArray(val) ? val : null;
       } catch { return null; }

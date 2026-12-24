@@ -95,6 +95,7 @@
                 <option value="cloze">克漏字（Cloze Test・完整題組）</option>
                 <option value="reading">閱讀測驗（Reading・完整題組）</option>
                 <option value="all">全題庫隨機（108–115 全部 16 份考卷）</option>
+                <option value="bookmarks">我的收藏（精選題目）</option>
               </select>
             </div>
 
@@ -181,7 +182,13 @@
           <div class="timer-wrap">
             <div class="row-between">
               <span class="badge badge-accent" id="battleQMeta">115B · 單字</span>
-              <strong id="battleTimerText" style="font-size:13.5px; font-variant-numeric:tabular-nums;">20s</strong>
+              <div class="row-wrap" style="gap:8px;">
+                <button id="battleBookmarkBtn" class="bookmark-btn" type="button">
+                  <svg class="svg-icon" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                  <span>收藏</span>
+                </button>
+                <strong id="battleTimerText" style="font-size:13.5px; font-variant-numeric:tabular-nums;">20s</strong>
+              </div>
             </div>
             <div class="timer-bar-track">
               <div id="battleTimerFill" class="timer-bar-fill" style="width:100%"></div>
@@ -244,8 +251,9 @@
             </button>
           </div>
 
-          <div class="seg-group seg-group-4" id="studySubTabs">
+          <div class="seg-group seg-group-5" id="studySubTabs">
             <button class="seg-btn active" data-stab="vocab" type="button">分級單字<small id="vocabCountLabel">載入中</small></button>
+            <button class="seg-btn" data-stab="bookmarks" type="button">我的收藏<small id="bookmarkCountLabel">0 題</small></button>
             <button class="seg-btn" data-stab="mistakes" type="button">錯題本<small id="mistakeCountLabel">0 題</small></button>
             <button class="seg-btn" data-stab="grammar" type="button">文法公式<small>10 大考點</small></button>
             <button class="seg-btn" data-stab="analysis" type="button">考題分析<small>16 份試卷</small></button>
@@ -273,6 +281,26 @@
               </div>
             </div>
             <div id="vocabListContainer" class="stack-sm"></div>
+          </div>
+
+          <div id="study-bookmarks" class="stack-md hidden">
+            <div class="surface-card stack-sm">
+              <div class="row-between">
+                <div>
+                  <h3 class="card-heading" style="margin:0;">我的收藏</h3>
+                  <p class="body-muted" id="bookmarkSummaryText">不論答對或答錯，皆可手動收藏精選題目於此，支援跨裝置同步。</p>
+                </div>
+                <button id="drillBookmarksBtn" class="btn btn-primary btn-sm" type="button">專攻收藏測驗</button>
+              </div>
+              <div class="scroll-chips" id="bookmarkCatChips">
+                <button class="chip active" data-bcat="all" type="button">全部題型</button>
+                <button class="chip" data-bcat="vocab" type="button">單字與片語</button>
+                <button class="chip" data-bcat="grammar" type="button">文法與句構</button>
+                <button class="chip" data-bcat="cloze" type="button">克漏字</button>
+                <button class="chip" data-bcat="reading" type="button">閱讀測驗</button>
+              </div>
+            </div>
+            <div id="bookmarkListContainer" class="stack-sm"></div>
           </div>
 
           <div id="study-mistakes" class="stack-md hidden">
@@ -318,6 +346,7 @@
                 <option value="grammar">文法與句構（Grammar &amp; Structure）</option>
                 <option value="cloze">克漏字（Cloze Test）</option>
                 <option value="reading">閱讀測驗（Reading Comprehension）</option>
+                <option value="bookmarks">我的收藏（精選題目）</option>
                 <option value="mistakes">我的錯題本（弱項清零）</option>
               </select>
             </div>
@@ -375,7 +404,10 @@
                 <span class="badge" id="quizQTag">115B · 單字</span>
                 <span class="badge badge-ochre hidden" id="quizGroupTag">題組 1 / 5</span>
               </div>
-              <button id="quizBookmarkBtn" class="icon-chip" type="button">收藏錯題</button>
+              <button id="quizBookmarkBtn" class="bookmark-btn" type="button">
+                <svg class="svg-icon" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                <span>收藏</span>
+              </button>
             </div>
             <div id="quizPassageBox" class="passage-box hidden"></div>
             <p id="quizQuestionStem" class="question-stem"></p>

@@ -7,6 +7,7 @@
     user: 'ntu_arena_user_v2',
     accent: 'ntu_arena_accent',
     mistakes: 'ntu_arena_mistakes',
+    bookmarks: 'ntu_arena_bookmarks',
     masteredVocab: 'ntu_arena_mastered_vocab',
     savedVocab: 'ntu_arena_saved_vocab',
     examBest: 'ntu_arena_exam_best'
@@ -19,6 +20,7 @@
     cloze: '克漏字',
     reading: '閱讀測驗',
     all: '全題庫隨機',
+    bookmarks: '我的收藏',
     mistakes: '我的錯題本'
   };
 
@@ -33,6 +35,7 @@
     user: null,
     accent: localStorage.getItem(STORAGE_KEYS.accent) || 'en-US',
     mistakes: new Set(loadJson(STORAGE_KEYS.mistakes, [])),
+    bookmarks: new Set(loadJson(STORAGE_KEYS.bookmarks, [])),
     masteredVocab: new Set(loadJson(STORAGE_KEYS.masteredVocab, [])),
     savedVocab: new Set(loadJson(STORAGE_KEYS.savedVocab, [])),
     examBest: loadJson(STORAGE_KEYS.examBest, {}),
@@ -72,6 +75,7 @@
     vocabCat: 'all',
     vocabMask: false,
     mistakeCat: 'all',
+    bookmarkCat: 'all',
 
     // Quiz state
     quizFeedbackMode: 'instant',
@@ -107,6 +111,65 @@
   function updateMistakeCountBadge() {
     const el = $('mistakeCountLabel');
     if (el) el.textContent = `${state.mistakes.size} 題`;
+  }
+
+  function saveBookmarks() {
+    const arr = Array.from(state.bookmarks);
+    saveJson(STORAGE_KEYS.bookmarks, arr);
+    if (state.user && state.user.uid) {
+      window.ArenaCloud?.syncBookmarks(state.user.uid, arr);
+    }
+    updateBookmarkCountBadge();
+  }
+
+  function updateBookmarkCountBadge() {
+    const el = $('bookmarkCountLabel');
+    if (el) el.textContent = `${state.bookmarks.size} 題`;
+  }
+
+  function toggleBookmark(qid) {
+    if (!qid) return false;
+    let saved = false;
+    if (state.bookmarks.has(qid)) {
+      state.bookmarks.delete(qid);
+      showToast('已從我的收藏移除');
+      saved = false;
+    } else {
+      state.bookmarks.add(qid);
+      showToast('已加入我的收藏');
+      saved = true;
+    }
+    saveBookmarks();
+    return saved;
+  }
+
+  const BOOKMARK_SVG = '<svg class="svg-icon" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+
+  function renderBookmarkBtnHtml(qid) {
+    const saved = state.bookmarks.has(qid);
+    return `<button class="bookmark-btn q-bookmark-toggle ${saved ? 'is-saved' : ''}" data-qid="${escapeHtml(qid)}" type="button" aria-pressed="${saved ? 'true' : 'false'}">${BOOKMARK_SVG}<span>${saved ? '已收藏' : '收藏'}</span></button>`;
+  }
+
+  function syncBookmarkButtonEl(btn, qid) {
+    if (!btn) return;
+    const saved = Boolean(qid && state.bookmarks.has(qid));
+    btn.classList.toggle('is-saved', saved);
+    btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    const span = btn.querySelector('span');
+    if (span) span.textContent = saved ? '已收藏' : '收藏';
+    else btn.innerHTML = `${BOOKMARK_SVG}<span>${saved ? '已收藏' : '收藏'}</span>`;
+  }
+
+  function bindBookmarkButtons(container, onAfterToggle) {
+    if (!container) return;
+    container.querySelectorAll('.q-bookmark-toggle').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const qid = btn.dataset.qid;
+        toggleBookmark(qid);
+        syncBookmarkButtonEl(btn, qid);
+        if (typeof onAfterToggle === 'function') onAfterToggle(qid);
+      });
+    });
   }
 
   function $(id) { return document.getElementById(id); }
@@ -357,8 +420,20 @@
       cloudMistakes.forEach((id) => state.mistakes.add(id));
       saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
     }
+
+    // Sync cloud bookmarks if available
+    const cloudBookmarks = Array.isArray(upgraded.bookmarks)
+      ? upgraded.bookmarks
+      : await window.ArenaCloud.fetchBookmarks(upgraded.uid);
+    if (Array.isArray(cloudBookmarks) && cloudBookmarks.length) {
+      cloudBookmarks.forEach((id) => state.bookmarks.add(id));
+      saveJson(STORAGE_KEYS.bookmarks, Array.from(state.bookmarks));
+    }
+
     updateMistakeCountBadge();
+    updateBookmarkCountBadge();
     renderMistakeNotebook();
+    renderBookmarkList();
     bindFriendsAndInvites();
     refreshRecordsTab();
   }
@@ -619,7 +694,10 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (tab === 'records') refreshRecordsTab();
     if (tab === 'quiz') renderExamPaperGrid();
-    if (tab === 'study') renderMistakeNotebook();
+    if (tab === 'study') {
+      renderMistakeNotebook();
+      renderBookmarkList();
+    }
   }
 
   function initNav() {
@@ -633,6 +711,8 @@
     let pool = getQuestions();
     if (category === 'fast_all') {
       pool = pool.filter((q) => q.category === 'vocab' || q.category === 'grammar');
+    } else if (category === 'bookmarks') {
+      pool = pool.filter((q) => state.bookmarks.has(q.id));
     } else if (category === 'mistakes') {
       pool = pool.filter((q) => state.mistakes.has(q.id));
     } else if (category && category.startsWith('exam:')) {
@@ -751,6 +831,13 @@
       });
       saveMistakes();
       showToast(added > 0 ? `已將 ${added} 題錯題收入錯題本` : '本場全對，無錯題可收錄');
+    });
+
+    $('battleBookmarkBtn')?.addEventListener('click', () => {
+      const q = state.battleQuestions[state.battleIndex];
+      if (!q) return;
+      toggleBookmark(q.id);
+      syncBookmarkButtonEl($('battleBookmarkBtn'), q.id);
     });
   }
 
@@ -949,6 +1036,7 @@
     state.battleTimeLeft = state.battleTime;
     $('hudProgress').textContent = `${state.battleIndex + 1} / ${state.battleQuestions.length}`;
     $('battleQMeta').textContent = `${q.examLabel || q.exam} · ${CAT_LABELS[q.category] || q.category}`;
+    syncBookmarkButtonEl($('battleBookmarkBtn'), q.id);
     $('battleFeedbackBox').classList.add('hidden');
 
     const pBox = $('battlePassageBox');
@@ -1148,11 +1236,15 @@
       });
     }
 
-    $('battleReviewList').innerHTML = state.battleAnswers.map((item, idx) => `
+    const battleRevEl = $('battleReviewList');
+    battleRevEl.innerHTML = state.battleAnswers.map((item, idx) => `
       <div class="explain-box">
         <div class="row-between" style="margin-bottom:4px;">
           <strong>#${idx + 1} · ${escapeHtml(item.q.examLabel || item.q.exam)} Q${item.q.num}</strong>
-          <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : (item.chosen < 0 ? '未作答' : '錯誤')}</span>
+          <div class="row-wrap" style="gap:6px;">
+            ${renderBookmarkBtnHtml(item.q.id)}
+            <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : (item.chosen < 0 ? '未作答' : '錯誤')}</span>
+          </div>
         </div>
         <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(item.q.question)}</div>
         ${item.q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(item.q.translation)}</div>` : ''}
@@ -1160,6 +1252,7 @@
         <div>${escapeHtml(item.q.explanation || '')}</div>
       </div>
     `).join('');
+    bindBookmarkButtons(battleRevEl);
   }
 
   // ==================== STUDY TAB (單字 / 錯題本 / 文法 / 分析) ====================
@@ -1176,10 +1269,11 @@
       b.addEventListener('click', () => {
         const target = b.dataset.stab;
         $('studySubTabs').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-        ['vocab', 'mistakes', 'grammar', 'analysis'].forEach((k) => {
+        ['vocab', 'bookmarks', 'mistakes', 'grammar', 'analysis'].forEach((k) => {
           $('study-' + k).classList.toggle('hidden', k !== target);
         });
         if (target === 'mistakes') renderMistakeNotebook();
+        if (target === 'bookmarks') renderBookmarkList();
       });
     });
 
@@ -1210,6 +1304,24 @@
       renderVocabList();
     });
 
+    // Bookmarks filters & drill
+    $('bookmarkCatChips').querySelectorAll('.chip').forEach((c) => {
+      c.addEventListener('click', () => {
+        state.bookmarkCat = c.dataset.bcat;
+        $('bookmarkCatChips').querySelectorAll('.chip').forEach((x) => x.classList.toggle('active', x === c));
+        renderBookmarkList();
+      });
+    });
+
+    $('drillBookmarksBtn').addEventListener('click', () => {
+      let pool = getQuestions().filter((q) => state.bookmarks.has(q.id));
+      if (state.bookmarkCat !== 'all') pool = pool.filter((q) => q.category === state.bookmarkCat);
+      if (!pool.length) { showToast('目前此分類沒有收藏題目'); return; }
+      const grouped = buildGroupedSelection(pool, 999, false);
+      switchTab('quiz');
+      startQuizSession(grouped, null, `我的收藏測驗（${state.bookmarkCat === 'all' ? '全部' : CAT_LABELS[state.bookmarkCat]}）`);
+    });
+
     // Mistake notebook filters & drill
     $('mistakeCatChips').querySelectorAll('.chip').forEach((c) => {
       c.addEventListener('click', () => {
@@ -1230,10 +1342,61 @@
 
     $('vocabCountLabel').textContent = `${getVocabList().length} 詞`;
     updateMistakeCountBadge();
+    updateBookmarkCountBadge();
     renderVocabList();
+    renderBookmarkList();
     renderMistakeNotebook();
     renderGrammarGuides();
     renderExamAnalysis();
+  }
+
+  function renderBookmarkList() {
+    updateBookmarkCountBadge();
+    const qMap = getQuestionMap();
+    const pMap = getPassageMap();
+    const allBookmarks = Array.from(state.bookmarks).map((id) => qMap[id]).filter(Boolean);
+    const filtered = state.bookmarkCat === 'all'
+      ? allBookmarks
+      : allBookmarks.filter((q) => q.category === state.bookmarkCat);
+
+    $('bookmarkSummaryText').textContent = allBookmarks.length
+      ? `共收藏 ${allBookmarks.length} 題精選題目（顯示 ${filtered.length} 題）`
+      : '目前尚未收藏題目。在對戰、測驗、紀錄回顧或錯題本中，答對或答錯皆可點擊「收藏」。';
+
+    const el = $('bookmarkListContainer');
+    if (!filtered.length) {
+      el.innerHTML = `<div class="surface-card"><p class="body-muted">${allBookmarks.length ? '此分類目前沒有收藏題目。' : '尚未收藏任何題目。作答或檢討時點選「收藏」即可加入於此。'}</p></div>`;
+      return;
+    }
+
+    el.innerHTML = filtered.map((q) => {
+      const passage = q.passageId ? pMap[q.passageId] : null;
+      return `
+        <div class="surface-card stack-xs">
+          <div class="row-between">
+            <div class="row-wrap" style="gap:6px;">
+              <span class="badge badge-ochre">${escapeHtml(q.examLabel || q.exam)} Q${q.num}</span>
+              <span class="badge">${CAT_LABELS[q.category] || q.category}</span>
+            </div>
+            <button class="btn btn-secondary btn-sm remove-bookmark-btn" data-qid="${escapeHtml(q.id)}" type="button" style="color:var(--shu); border-color:var(--shu-border);">取消收藏</button>
+          </div>
+          ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${formatPassageHtml(passage, q.num)}</div></details>` : ''}
+          <div style="color:var(--text); font-weight:500;">${formatStemHtml(q.question)}</div>
+          ${q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : ''}
+          ${renderReviewOptionsHtml(q, -1)}
+          <div class="explain-box">${escapeHtml(q.explanation || '')}</div>
+        </div>
+      `;
+    }).join('');
+
+    el.querySelectorAll('.remove-bookmark-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.bookmarks.delete(btn.dataset.qid);
+        saveBookmarks();
+        renderBookmarkList();
+        showToast('已從我的收藏移除');
+      });
+    });
   }
 
   function renderMistakeNotebook() {
@@ -1264,7 +1427,10 @@
               <span class="badge badge-accent">${escapeHtml(q.examLabel || q.exam)} Q${q.num}</span>
               <span class="badge">${CAT_LABELS[q.category] || q.category}</span>
             </div>
-            <button class="btn btn-secondary btn-sm remove-mistake-btn" data-qid="${escapeHtml(q.id)}" type="button" style="color:var(--matcha); border-color:var(--matcha-border);">已搞懂・移出</button>
+            <div class="row-wrap" style="gap:6px;">
+              ${renderBookmarkBtnHtml(q.id)}
+              <button class="btn btn-secondary btn-sm remove-mistake-btn" data-qid="${escapeHtml(q.id)}" type="button" style="color:var(--matcha); border-color:var(--matcha-border);">已搞懂・移出</button>
+            </div>
           </div>
           ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${formatPassageHtml(passage, q.num)}</div></details>` : ''}
           <div style="color:var(--text); font-weight:500;">${formatStemHtml(q.question)}</div>
@@ -1275,6 +1441,7 @@
       `;
     }).join('');
 
+    bindBookmarkButtons(el);
     el.querySelectorAll('.remove-mistake-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.mistakes.delete(btn.dataset.qid);
@@ -1451,7 +1618,9 @@
       const cnt = Number($('quizCountSelect').value);
       const pool = filterQuestions(cat, diff);
       if (!pool.length) {
-        showToast(cat === 'mistakes' ? '錯題本目前為空' : '無符合條件的題目');
+        if (cat === 'mistakes') showToast('錯題本目前為空');
+        else if (cat === 'bookmarks') showToast('我的收藏目前為空');
+        else showToast('無符合條件的題目');
         return;
       }
       // Keep passage groups intact (Cloze & Reading whole passages!)
@@ -1481,14 +1650,7 @@
     $('quizBookmarkBtn').addEventListener('click', () => {
       const q = state.quizQuestions[state.quizIndex];
       if (!q) return;
-      if (state.mistakes.has(q.id)) {
-        state.mistakes.delete(q.id);
-        showToast('已從錯題本移除');
-      } else {
-        state.mistakes.add(q.id);
-        showToast('已收入錯題本');
-      }
-      saveMistakes();
+      toggleBookmark(q.id);
       updateQuizBookmarkBtn();
     });
 
@@ -1551,8 +1713,7 @@
 
   function updateQuizBookmarkBtn() {
     const q = state.quizQuestions[state.quizIndex];
-    const saved = q && state.mistakes.has(q.id);
-    $('quizBookmarkBtn').textContent = saved ? '已收錯題' : '收藏錯題';
+    syncBookmarkButtonEl($('quizBookmarkBtn'), q && q.id);
   }
 
   function renderQuizQuestion() {
@@ -1677,14 +1838,18 @@
       </div>
     `).join('');
 
-    $('quizReviewList').innerHTML = state.quizQuestions.map((q, idx) => {
+    const quizRevEl = $('quizReviewList');
+    quizRevEl.innerHTML = state.quizQuestions.map((q, idx) => {
       const chosen = state.quizAnswers[q.id];
       const ok = chosen === q.answer;
       return `
         <div class="explain-box">
           <div class="row-between" style="margin-bottom:4px;">
             <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
-            <span class="badge ${ok ? 'badge-matcha' : 'badge-shu'}">${ok ? '正確' : (chosen === undefined ? '未作答' : '錯誤')}</span>
+            <div class="row-wrap" style="gap:6px;">
+              ${renderBookmarkBtnHtml(q.id)}
+              <span class="badge ${ok ? 'badge-matcha' : 'badge-shu'}">${ok ? '正確' : (chosen === undefined ? '未作答' : '錯誤')}</span>
+            </div>
           </div>
           <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(q.question)}</div>
           ${q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : ''}
@@ -1693,6 +1858,7 @@
         </div>
       `;
     }).join('');
+    bindBookmarkButtons(quizRevEl);
 
     showQuizScreen('quiz-result');
   }
@@ -1906,7 +2072,10 @@
           <div class="explain-box stack-xs">
             <div class="row-between">
               <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
-              <span class="badge ${it.isCorrect ? 'badge-matcha' : 'badge-shu'}">${it.isCorrect ? '正確' : (it.chosen < 0 ? '未作答' : '錯誤')}</span>
+              <div class="row-wrap" style="gap:6px;">
+                ${renderBookmarkBtnHtml(q.id)}
+                <span class="badge ${it.isCorrect ? 'badge-matcha' : 'badge-shu'}">${it.isCorrect ? '正確' : (it.chosen < 0 ? '未作答' : '錯誤')}</span>
+              </div>
             </div>
             ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${formatPassageHtml(passage, q.num)}</div></details>` : ''}
             <div style="color:var(--text);">${formatStemHtml(q.question)}</div>
@@ -1916,6 +2085,7 @@
           </div>
         `;
       }).join('');
+      bindBookmarkButtons(listEl);
     }
 
     $('historyReviewModal').classList.remove('hidden');
