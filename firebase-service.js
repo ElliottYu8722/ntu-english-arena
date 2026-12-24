@@ -185,7 +185,10 @@
         name: u.name || '挑戰者',
         seal: u.seal || '學',
         mistakes: Array.isArray(u.mistakes) ? u.mistakes : null,
-        bookmarks: Array.isArray(u.bookmarks) ? u.bookmarks : null
+        bookmarks: Array.isArray(u.bookmarks) ? u.bookmarks : null,
+        savedVocab: Array.isArray(u.savedVocab) ? u.savedVocab : null,
+        masteredVocab: Array.isArray(u.masteredVocab) ? u.masteredVocab : null,
+        examBest: (u.examBest && typeof u.examBest === 'object') ? u.examBest : null
       };
     },
 
@@ -243,6 +246,43 @@
         const val = snap.val();
         return Array.isArray(val) ? val : null;
       } catch { return null; }
+    },
+
+    async syncStudyField(uid, field, value) {
+      if (!db || !uid || !field) return;
+      try {
+        await db.ref(`users/${uid}/${field}`).set(value);
+      } catch {}
+    },
+
+    async fetchUserCloudData(uid) {
+      if (!db || !uid) return null;
+      try {
+        const snap = await db.ref(`users/${uid}`).once('value');
+        const u = snap.val();
+        if (!u) return null;
+        return {
+          mistakes: Array.isArray(u.mistakes) ? u.mistakes : null,
+          bookmarks: Array.isArray(u.bookmarks) ? u.bookmarks : null,
+          savedVocab: Array.isArray(u.savedVocab) ? u.savedVocab : null,
+          masteredVocab: Array.isArray(u.masteredVocab) ? u.masteredVocab : null,
+          examBest: (u.examBest && typeof u.examBest === 'object') ? u.examBest : null
+        };
+      } catch { return null; }
+    },
+
+    async removeFriend(meUid, friendUid) {
+      if (!meUid || !friendUid) return;
+      try {
+        const all = JSON.parse(localStorage.getItem(LOCAL_FRIENDS_KEY) || '{}');
+        if (Array.isArray(all[meUid])) {
+          all[meUid] = all[meUid].filter((f) => f.uid !== friendUid);
+          localStorage.setItem(LOCAL_FRIENDS_KEY, JSON.stringify(all));
+        }
+      } catch {}
+      if (!db) return;
+      await db.ref(`friends/${meUid}/${friendUid}`).remove();
+      try { await db.ref(`friends/${friendUid}/${meUid}`).remove(); } catch {}
     },
 
     // ==================== FRIENDS (6-char Public Friend Code) ====================
@@ -382,6 +422,10 @@
       const snap = await db.ref('rooms/' + cleanCode).once('value');
       const room = snap.val();
       if (!room) throw new Error('找不到此房間，可能已關閉');
+      const bothDone = Boolean(room.host && room.host.finished && room.guest && room.guest.finished);
+      if (room.status === 'closed' || room.status === 'finished' || bothDone) {
+        throw new Error('此場對戰已結束，請建立新房間開始下一局');
+      }
       if (room.host && room.host.uid === user.uid) return { role: 'host', room };
       if (room.guest && room.guest.uid === user.uid) return { role: 'guest', room };
       if (room.status !== 'waiting') throw new Error('此房間已經開始對戰或已結束');

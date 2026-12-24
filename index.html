@@ -2,7 +2,7 @@
 <html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#F5F2EB" id="metaThemeColor" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -533,7 +533,7 @@
       <div>
         <div class="eyebrow">PROFILE SETUP · 免綁定帳號</div>
         <h2 id="loginTitle" style="margin:5px 0 6px; font-family:var(--font-serif); font-size:21px;">建立研習檔案</h2>
-        <p class="body-muted">系統將自動配發「6 碼公開好友碼」（加好友用）與「8 碼私密備份碼」（跨裝置恢復帳號用），兩者獨立分離更安全。</p>
+        <p class="body-muted">系統將自動配發「6 碼公開好友碼」（加好友用）與「8 碼私密備份碼」（跨裝置恢復帳號用）。若使用無痕模式，關閉分頁後瀏覽器會清除本機資料，建議使用一般模式並「加入主畫面」，或妥善保存 8 碼備份碼／快速登入網址以隨時還原雲端進度。</p>
       </div>
 
       <div class="seg-group seg-group-2" id="authModeTabs">
@@ -600,7 +600,11 @@
           <button id="toggleBackupVisibilityBtn" class="btn btn-secondary btn-sm" type="button" style="min-height:28px; padding:2px 9px; font-size:11.5px;">顯示</button>
         </div>
         <div id="settingsBackupCode" class="code-display" style="font-size:22px; padding:11px; color:var(--shu); border-color:var(--shu-border);">••••-••••</div>
-        <button id="settingsCopyBackupBtn" class="btn btn-secondary" type="button">複製 8 碼私密備份碼</button>
+        <div class="btn-grid-2">
+          <button id="settingsCopyBackupBtn" class="btn btn-secondary btn-sm" style="width:100%; min-height:40px;" type="button">複製 8 碼備份碼</button>
+          <button id="settingsCopyMagicLinkBtn" class="btn btn-outline btn-sm" style="width:100%; min-height:40px;" type="button">複製快速登入網址</button>
+        </div>
+        <p class="body-muted" style="font-size:11.5px;">所有戰績、測驗紀錄、錯題、收藏與單字進度皆已自動同步雲端；若使用無痕模式或換裝置，貼上快速登入網址或輸入 8 碼備份碼即可一鍵還原。</p>
       </div>
 
       <div class="divider"></div>

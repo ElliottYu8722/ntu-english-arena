@@ -33,7 +33,7 @@
 
   const state = {
     user: null,
-    accent: localStorage.getItem(STORAGE_KEYS.accent) || 'en-US',
+    accent: safeGetItem(STORAGE_KEYS.accent) || 'en-US',
     mistakes: new Set(loadJson(STORAGE_KEYS.mistakes, [])),
     bookmarks: new Set(loadJson(STORAGE_KEYS.bookmarks, [])),
     masteredVocab: new Set(loadJson(STORAGE_KEYS.masteredVocab, [])),
@@ -63,10 +63,14 @@
     battleCombo: 0,
     battleAnswers: [],
     battleTimerId: null,
+    battleNextTimerId: null,
     battleTimeLeft: 20,
     battleLocked: false,
     battleFinished: false,
     battleRecordSaved: false,
+    recentBattleIds: new Set(),
+    lastBattleIds: new Set(),
+    lastPvpOpponent: null,
     oppState: { name: '對手', seal: '敵', score: 0, progress: 0, correct: 0, finished: false },
     aiTimerId: null,
 
@@ -92,11 +96,40 @@
     cachedQuizHistory: []
   };
 
+  function safeGetItem(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function safeSetItem(key, val) {
+    try { localStorage.setItem(key, val); } catch {}
+  }
   function loadJson(key, fallback) {
     try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
   }
   function saveJson(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  function saveSavedVocab() {
+    const arr = Array.from(state.savedVocab);
+    saveJson(STORAGE_KEYS.savedVocab, arr);
+    if (state.user && state.user.uid) {
+      window.ArenaCloud?.syncStudyField(state.user.uid, 'savedVocab', arr);
+    }
+  }
+
+  function saveMasteredVocab() {
+    const arr = Array.from(state.masteredVocab);
+    saveJson(STORAGE_KEYS.masteredVocab, arr);
+    if (state.user && state.user.uid) {
+      window.ArenaCloud?.syncStudyField(state.user.uid, 'masteredVocab', arr);
+    }
+  }
+
+  function saveExamBest() {
+    saveJson(STORAGE_KEYS.examBest, state.examBest);
+    if (state.user && state.user.uid) {
+      window.ArenaCloud?.syncStudyField(state.user.uid, 'examBest', state.examBest);
+    }
   }
 
   function saveMistakes() {
@@ -338,10 +371,69 @@
     return selected;
   }
 
+  // Picks fresh battle questions/passage-groups that do NOT repeat the previous battle's questions
+  function pickFreshBattleQuestions(pool, targetCount) {
+    if (!pool.length) return [];
+    const poolIds = new Set(pool.map((q) => q.id));
+
+    // Identify passageIds that were recently used
+    const recentPassages = new Set();
+    const lastPassages = new Set();
+    pool.forEach((q) => {
+      if (q.passageId) {
+        if (state.recentBattleIds.has(q.id)) recentPassages.add(q.passageId);
+        if (state.lastBattleIds.has(q.id)) lastPassages.add(q.passageId);
+      }
+    });
+
+    // 1. Prefer completely unseen questions/passages
+    let unseenPool = pool.filter((q) =>
+      !state.recentBattleIds.has(q.id) && (!q.passageId || !recentPassages.has(q.passageId))
+    );
+
+    // 2. If unseen pool is too small, reset history for this pool while still avoiding the immediately previous battle
+    if (unseenPool.length < Math.min(targetCount, pool.length)) {
+      poolIds.forEach((id) => state.recentBattleIds.delete(id));
+      unseenPool = pool.filter((q) =>
+        !state.lastBattleIds.has(q.id) && (!q.passageId || !lastPassages.has(q.passageId))
+      );
+    }
+
+    // 3. Pick from unseenPool first, then top up from full pool only if the entire category is smaller than targetCount
+    let picked = unseenPool.length ? buildGroupedSelection(unseenPool, targetCount, true) : [];
+    if (picked.length < targetCount && picked.length < pool.length) {
+      const pickedSet = new Set(picked.map((q) => q.id));
+      const remainderPool = pool.filter((q) => !pickedSet.has(q.id));
+      const extra = buildGroupedSelection(remainderPool, targetCount - picked.length, true);
+      picked = picked.concat(extra);
+    }
+
+    // Record picked IDs so the next battle always rotates to fresh questions
+    state.lastBattleIds = new Set(picked.map((q) => q.id));
+    picked.forEach((q) => state.recentBattleIds.add(q.id));
+    return picked;
+  }
+
+  // ==================== ZOOM & DOUBLE-TAP GUARD ====================
+  function initZoomGuard() {
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+      document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+    });
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+  }
+
   // ==================== THEME ====================
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(STORAGE_KEYS.theme, theme);
+    safeSetItem(STORAGE_KEYS.theme, theme);
     const meta = $('metaThemeColor');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#111315' : '#F5F2EB');
     $('themeIconSun')?.classList.toggle('hidden', theme !== 'dark');
@@ -349,7 +441,7 @@
   }
 
   function initTheme() {
-    const saved = localStorage.getItem(STORAGE_KEYS.theme);
+    const saved = safeGetItem(STORAGE_KEYS.theme);
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     applyTheme(saved || (prefersDark ? 'dark' : 'light'));
     $('themeToggleBtn').addEventListener('click', () => {
@@ -412,26 +504,44 @@
     $('topUserName').textContent = upgraded.name;
     window.ArenaCloud?.syncUserProfile(upgraded);
 
-    // Sync cloud mistakes if available
-    const cloudMistakes = Array.isArray(upgraded.mistakes)
-      ? upgraded.mistakes
-      : await window.ArenaCloud.fetchMistakes(upgraded.uid);
+    // Sync ALL cloud study data (mistakes, bookmarks, savedVocab, masteredVocab, examBest)
+    const cloudData = await window.ArenaCloud.fetchUserCloudData(upgraded.uid);
+    const cloudMistakes = Array.isArray(upgraded.mistakes) ? upgraded.mistakes : cloudData?.mistakes;
     if (Array.isArray(cloudMistakes) && cloudMistakes.length) {
       cloudMistakes.forEach((id) => state.mistakes.add(id));
       saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
     }
 
-    // Sync cloud bookmarks if available
-    const cloudBookmarks = Array.isArray(upgraded.bookmarks)
-      ? upgraded.bookmarks
-      : await window.ArenaCloud.fetchBookmarks(upgraded.uid);
+    const cloudBookmarks = Array.isArray(upgraded.bookmarks) ? upgraded.bookmarks : cloudData?.bookmarks;
     if (Array.isArray(cloudBookmarks) && cloudBookmarks.length) {
       cloudBookmarks.forEach((id) => state.bookmarks.add(id));
       saveJson(STORAGE_KEYS.bookmarks, Array.from(state.bookmarks));
     }
 
+    const cloudSavedVocab = Array.isArray(upgraded.savedVocab) ? upgraded.savedVocab : cloudData?.savedVocab;
+    if (Array.isArray(cloudSavedVocab) && cloudSavedVocab.length) {
+      cloudSavedVocab.forEach((w) => state.savedVocab.add(w));
+      saveJson(STORAGE_KEYS.savedVocab, Array.from(state.savedVocab));
+    }
+
+    const cloudMasteredVocab = Array.isArray(upgraded.masteredVocab) ? upgraded.masteredVocab : cloudData?.masteredVocab;
+    if (Array.isArray(cloudMasteredVocab) && cloudMasteredVocab.length) {
+      cloudMasteredVocab.forEach((w) => state.masteredVocab.add(w));
+      saveJson(STORAGE_KEYS.masteredVocab, Array.from(state.masteredVocab));
+    }
+
+    const cloudExamBest = (upgraded.examBest && typeof upgraded.examBest === 'object') ? upgraded.examBest : cloudData?.examBest;
+    if (cloudExamBest && typeof cloudExamBest === 'object') {
+      Object.entries(cloudExamBest).forEach(([k, v]) => {
+        state.examBest[k] = Math.max(state.examBest[k] || 0, Number(v) || 0);
+      });
+      saveJson(STORAGE_KEYS.examBest, state.examBest);
+    }
+
     updateMistakeCountBadge();
     updateBookmarkCountBadge();
+    renderVocabList();
+    renderExamPaperGrid();
     renderMistakeNotebook();
     renderBookmarkList();
     bindFriendsAndInvites();
@@ -513,12 +623,30 @@
             <div class="body-muted" style="font-size:11.5px; font-family:ui-monospace,monospace; letter-spacing:0.08em;">${escapeHtml(f.code)} · ${f.online ? '線上' : '離線'}</div>
           </div>
         </div>
-        <button class="btn btn-primary btn-sm challenge-friend-btn" data-fuid="${escapeHtml(f.uid)}" data-fname="${escapeHtml(f.name)}" type="button">邀請對戰</button>
+        <div class="row-wrap" style="gap:6px; flex-shrink:0;">
+          <button class="btn btn-primary btn-sm challenge-friend-btn" data-fuid="${escapeHtml(f.uid)}" data-fname="${escapeHtml(f.name)}" type="button">邀請對戰</button>
+          <button class="btn btn-secondary btn-sm remove-friend-btn" data-fuid="${escapeHtml(f.uid)}" data-fname="${escapeHtml(f.name)}" type="button" style="color:var(--shu); border-color:var(--shu-border); padding:5px 9px;">刪除</button>
+        </div>
       </div>
     `).join('');
 
     el.querySelectorAll('.challenge-friend-btn').forEach((btn) => {
       btn.addEventListener('click', () => challengeFriend(btn.dataset.fuid, btn.dataset.fname));
+    });
+
+    el.querySelectorAll('.remove-friend-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fuid = btn.dataset.fuid;
+        const fname = btn.dataset.fname || '好友';
+        if (!fuid || !state.user) return;
+        if (!window.confirm(`確定要刪除好友「${fname}」嗎？`)) return;
+        try {
+          await window.ArenaCloud.removeFriend(state.user.uid, fuid);
+          showToast(`已刪除好友 ${fname}`);
+        } catch (err) {
+          showToast(err.message || '刪除好友失敗');
+        }
+      });
     });
   }
 
@@ -526,7 +654,7 @@
     if (!state.user) { openLoginModal(); return; }
     const cat = $('battleCategorySelect').value;
     const pool = filterQuestions(cat);
-    const picked = buildGroupedSelection(pool, state.battleCount, true);
+    const picked = pickFreshBattleQuestions(pool, state.battleCount);
     if (picked.length < Math.min(state.battleCount, 3)) {
       showToast(`此分類題目不足`);
       return;
@@ -542,6 +670,7 @@
       await window.ArenaCloud.sendBattleInvite(state.user, friendUid, code, settings);
       state.roomCode = code;
       state.roomRole = 'host';
+      state.lastPvpOpponent = { uid: friendUid, name: friendName };
       enterLobby(code);
       showToast(`已向 ${friendName} 發送對戰邀請`);
     } catch (err) {
@@ -630,6 +759,13 @@
       }
     });
 
+    $('settingsCopyMagicLinkBtn')?.addEventListener('click', () => {
+      if (state.user?.backupCode) {
+        const url = `${window.location.origin}${window.location.pathname}#backup=${state.user.backupCode}`;
+        copyText(url, '已複製快速登入網址（請妥善保存，開啟即可一鍵還原帳號）');
+      }
+    });
+
     $('saveSettingsBtn').addEventListener('click', async () => {
       const newName = $('settingsNickname').value.trim();
       if (!newName) { showToast('暱稱不可為空'); return; }
@@ -667,6 +803,29 @@
         $('addFriendBtn').disabled = false;
       }
     });
+
+    // Check magic backup hash link (#backup=XXXXXXXX) for 1-tap restore (e.g. incognito or new device)
+    const hashMatch = window.location.hash.match(/backup=([A-Za-z0-9-]{8,9})/);
+    if (hashMatch) {
+      const rawCode = hashMatch[1];
+      window.history.replaceState({}, '', window.location.pathname + window.location.search);
+      window.ArenaCloud.loginByBackupCode(rawCode)
+        .then(async (user) => {
+          await setLoggedInUser(user);
+          closeLoginModal();
+          showToast(`已透過快速登入網址還原帳號：${user.name}`);
+          setTimeout(checkUrlRoomInvite, 400);
+        })
+        .catch(() => {
+          const savedUser = loadJson(STORAGE_KEYS.user, null);
+          if (savedUser && savedUser.uid && savedUser.code && savedUser.name) {
+            setLoggedInUser(savedUser).then(() => setTimeout(checkUrlRoomInvite, 400));
+          } else {
+            openLoginModal();
+          }
+        });
+      return;
+    }
 
     const savedUser = loadJson(STORAGE_KEYS.user, null);
     if (savedUser && savedUser.uid && savedUser.code && savedUser.name) {
@@ -814,9 +973,21 @@
     });
 
     $('battleAgainBtn').addEventListener('click', () => {
+      const wasMode = state.battleMode;
+      const prevRole = state.roomRole;
+      const prevOpp = state.lastPvpOpponent;
       cleanupRoomWatch();
-      if (state.battleMode === 'ai') startAiBattle();
-      else showBattleScreen('battle-setup');
+      if (wasMode === 'ai') {
+        startAiBattle();
+      } else if (prevOpp && prevOpp.uid && state.friends.some((f) => f.uid === prevOpp.uid)) {
+        // Start a brand-new room with brand-new questions and re-invite the friend!
+        challengeFriend(prevOpp.uid, prevOpp.name || '好友');
+      } else if (prevRole === 'host') {
+        createPvpRoom();
+      } else {
+        showBattleScreen('battle-setup');
+        showToast('請建立新房間或等待好友發起新一局');
+      }
     });
 
     $('battleBackBtn').addEventListener('click', () => {
@@ -844,16 +1015,19 @@
   function cleanupRoomWatch() {
     if (state.roomUnsub) { state.roomUnsub(); state.roomUnsub = null; }
     clearInterval(state.battleTimerId);
+    clearTimeout(state.battleNextTimerId);
     clearTimeout(state.aiTimerId);
     state.roomCode = null;
     state.roomRole = null;
+    const joinInput = $('joinRoomInput');
+    if (joinInput) joinInput.value = '';
   }
 
   async function createPvpRoom() {
     if (!state.user) { openLoginModal(); return; }
     const cat = $('battleCategorySelect').value;
     const pool = filterQuestions(cat);
-    const picked = buildGroupedSelection(pool, state.battleCount, true);
+    const picked = pickFreshBattleQuestions(pool, state.battleCount);
     if (!picked.length) { showToast('此分類暫無題目'); return; }
     const settings = {
       count: picked.length,
@@ -866,6 +1040,7 @@
       const code = await window.ArenaCloud.createRoom(state.user, settings, picked.map((q) => q.id));
       state.roomCode = code;
       state.roomRole = 'host';
+      state.lastPvpOpponent = null;
       enterLobby(code);
     } catch (err) {
       showToast(err.message || '建立房間失敗');
@@ -942,6 +1117,7 @@
 
       const opp = state.roomRole === 'host' ? room.guest : room.host;
       if (opp) {
+        if (opp.uid) state.lastPvpOpponent = { uid: opp.uid, name: opp.name || '好友' };
         state.oppState = {
           name: opp.name,
           seal: opp.seal || '友',
@@ -958,6 +1134,8 @@
         battleLaunched = true;
         const qMap = getQuestionMap();
         const qs = (room.questionIds || []).map((id) => qMap[id]).filter(Boolean);
+        state.lastBattleIds = new Set(qs.map((q) => q.id));
+        qs.forEach((q) => state.recentBattleIds.add(q.id));
         state.battleMode = 'pvp';
         state.battleCount = s.count || qs.length;
         state.battleTime = s.timeLimit || 20;
@@ -971,7 +1149,7 @@
     cleanupRoomWatch();
     const cat = $('battleCategorySelect').value;
     const pool = filterQuestions(cat);
-    const picked = buildGroupedSelection(pool, state.battleCount, true);
+    const picked = pickFreshBattleQuestions(pool, state.battleCount);
     if (!picked.length) { showToast('此分類暫無題目'); return; }
     const aiProfiles = {
       easy: { name: '模擬對手 B2', seal: '穩', acc: 0.62 },
@@ -1160,7 +1338,8 @@
       });
     }
 
-    setTimeout(() => {
+    clearTimeout(state.battleNextTimerId);
+    state.battleNextTimerId = setTimeout(() => {
       state.battleIndex++;
       if (state.battleIndex < state.battleQuestions.length) renderBattleQuestion();
       else finishBattle();
@@ -1260,7 +1439,7 @@
     $('accentLabel').textContent = state.accent === 'en-GB' ? 'UK' : 'US';
     $('accentToggleBtn').addEventListener('click', () => {
       state.accent = state.accent === 'en-US' ? 'en-GB' : 'en-US';
-      localStorage.setItem(STORAGE_KEYS.accent, state.accent);
+      safeSetItem(STORAGE_KEYS.accent, state.accent);
       $('accentLabel').textContent = state.accent === 'en-GB' ? 'UK' : 'US';
       showToast(`發音已切換為${state.accent === 'en-GB' ? '英式 (UK)' : '美式 (US)'}`);
     });
@@ -1515,13 +1694,13 @@
       card.querySelector('.v-save-btn').addEventListener('click', () => {
         if (state.savedVocab.has(word)) state.savedVocab.delete(word);
         else state.savedVocab.add(word);
-        saveJson(STORAGE_KEYS.savedVocab, Array.from(state.savedVocab));
+        saveSavedVocab();
         renderVocabList();
       });
       card.querySelector('.v-master-btn').addEventListener('click', () => {
         if (state.masteredVocab.has(word)) state.masteredVocab.delete(word);
         else state.masteredVocab.add(word);
-        saveJson(STORAGE_KEYS.masteredVocab, Array.from(state.masteredVocab));
+        saveMasteredVocab();
         renderVocabList();
       });
       const meaningEl = card.querySelector('.vocab-meaning');
@@ -1810,7 +1989,7 @@
     const score = Math.round((correct / total) * 100);
     if (state.quizExamCode) {
       state.examBest[state.quizExamCode] = Math.max(state.examBest[state.quizExamCode] || 0, score);
-      saveJson(STORAGE_KEYS.examBest, state.examBest);
+      saveExamBest();
     }
 
     const durationSec = Math.floor((Date.now() - state.quizStartTime) / 1000);
@@ -2099,6 +2278,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    initZoomGuard();
     initTheme();
     initNav();
     initAuth();
