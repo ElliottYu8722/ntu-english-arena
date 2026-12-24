@@ -65,6 +65,8 @@
     battleAnswers: [],
     battleTimerId: null,
     battleNextTimerId: null,
+    battleStartTime: 0,
+    battleDurationSec: 0,
     battleTimeLeft: 20,
     battleLocked: false,
     battleFinished: false,
@@ -315,6 +317,19 @@
   function formatBackupDisplay(code) {
     if (!code || code.length !== 8) return code || '--------';
     return `${code.slice(0, 4)}-${code.slice(4)}`;
+  }
+
+  function formatDurationMMSS(totalSec) {
+    const s = Math.max(0, Math.round(Number(totalSec) || 0));
+    const m = String(Math.floor(s / 60)).padStart(2, '0');
+    const r = String(s % 60).padStart(2, '0');
+    return `${m}:${r}`;
+  }
+
+  function formatBattleRuleLabel(rule, timeLimit) {
+    const isCount = rule === 'count_only';
+    const timeTxt = Number(timeLimit) > 0 ? `每題 ${timeLimit} 秒` : '不限時';
+    return `${isCount ? '純題數' : '壓力賽'}・${timeTxt}`;
   }
 
   // ==================== PASSAGE-GROUP ATOMIC SELECTION ====================
@@ -580,7 +595,7 @@
             <span class="hanko-seal">${escapeHtml(inv.fromSeal || '友')}</span>
             <div>
               <strong style="font-size:14px;">${escapeHtml(inv.fromName || '好友')} 邀請你即時對戰</strong>
-              <div class="body-muted">${escapeHtml(s.categoryLabel || '綜合')} · ${s.count || 10} 題 · ${s.rule === 'count_only' || !s.timeLimit ? '純題數模式（不限時）' : `壓力賽・每題 ${s.timeLimit} 秒`}</div>
+              <div class="body-muted">${escapeHtml(s.categoryLabel || '綜合')} · ${s.count || 10} 題 · ${formatBattleRuleLabel(s.rule, s.timeLimit)}</div>
             </div>
           </div>
           <span class="badge badge-shu">對戰邀請</span>
@@ -663,7 +678,7 @@
     const settings = {
       rule: state.battleRule,
       count: picked.length,
-      timeLimit: state.battleRule === 'pressure' ? state.battleTime : 0,
+      timeLimit: state.battleTime,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
     };
@@ -934,7 +949,18 @@
       b.addEventListener('click', () => {
         state.battleRule = b.dataset.brule;
         $('battleRuleGroup').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-        $('battleTimeSection').classList.toggle('hidden', state.battleRule !== 'pressure');
+        const isCountOnly = state.battleRule === 'count_only';
+        const unlimitedBtn = $('battleTimeUnlimitedBtn');
+        const timeGroup = $('battleTimeGroup');
+        if (unlimitedBtn) unlimitedBtn.classList.toggle('hidden', !isCountOnly);
+        if (timeGroup) timeGroup.classList.toggle('seg-group-4', isCountOnly);
+        // Pressure mode requires a per-question time limit (cannot be 0/unlimited)
+        if (!isCountOnly && state.battleTime === 0) {
+          state.battleTime = 20;
+          timeGroup.querySelectorAll('.seg-btn').forEach((x) => {
+            x.classList.toggle('active', Number(x.dataset.btime) === 20);
+          });
+        }
       });
     });
 
@@ -1042,7 +1068,7 @@
     const settings = {
       rule: state.battleRule,
       count: picked.length,
-      timeLimit: state.battleRule === 'pressure' ? state.battleTime : 0,
+      timeLimit: state.battleTime,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
     };
@@ -1094,7 +1120,7 @@
       $('lobbySettingsSummary').innerHTML = `
         <span class="badge badge-accent">${escapeHtml(s.categoryLabel || '綜合')}</span>
         <span class="badge">${s.count || 10} 題</span>
-        <span class="badge ${s.rule === 'count_only' || !s.timeLimit ? 'badge-matcha' : 'badge-shu'}">${s.rule === 'count_only' || !s.timeLimit ? '純題數模式・不限時' : `壓力賽・每題 ${s.timeLimit} 秒`}</span>
+        <span class="badge ${s.rule === 'count_only' ? 'badge-matcha' : 'badge-shu'}">${formatBattleRuleLabel(s.rule, s.timeLimit)}</span>
       `;
 
       const host = room.host;
@@ -1135,6 +1161,7 @@
           score: opp.score || 0,
           progress: opp.progress || 0,
           correct: opp.correct || 0,
+          durationSec: opp.durationSec || 0,
           finished: !!opp.finished
         };
         updateOpponentHud();
@@ -1180,12 +1207,13 @@
       progress: 0,
       correct: 0,
       combo: 0,
+      durationSec: 0,
       finished: false
     };
     startBattleSession(picked, {
       rule: state.battleRule,
       count: picked.length,
-      timeLimit: state.battleRule === 'pressure' ? state.battleTime : 0,
+      timeLimit: state.battleTime,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
     });
@@ -1194,7 +1222,9 @@
   function startBattleSession(questions, settings) {
     state.battleQuestions = questions;
     state.battleSettings = settings;
-    state.battleRule = settings.rule || (settings.timeLimit === 0 ? 'count_only' : 'pressure');
+    state.battleRule = settings.rule || 'pressure';
+    state.battleStartTime = Date.now();
+    state.battleDurationSec = 0;
     state.battleIndex = 0;
     state.battleScore = 0;
     state.battleCorrect = 0;
@@ -1226,7 +1256,7 @@
     const q = state.battleQuestions[state.battleIndex];
     if (!q) { finishBattle(); return; }
 
-    const activeTimeLimit = (state.battleSettings && state.battleSettings.timeLimit) || state.battleTime || 20;
+    const activeTimeLimit = Number(state.battleSettings?.timeLimit ?? state.battleTime ?? 20);
     state.battleLocked = false;
     state.battleTimeLeft = activeTimeLimit;
     $('hudProgress').textContent = `${state.battleIndex + 1} / ${state.battleQuestions.length}`;
@@ -1258,11 +1288,11 @@
       optsEl.appendChild(btn);
     });
 
-    if (state.battleRule === 'pressure') {
-      updateTimerUI();
+    if (activeTimeLimit > 0) {
+      updateTimerUI(activeTimeLimit);
       state.battleTimerId = setInterval(() => {
         state.battleTimeLeft = Math.max(0, +(state.battleTimeLeft - 0.2).toFixed(1));
-        updateTimerUI();
+        updateTimerUI(activeTimeLimit);
         if (state.battleTimeLeft <= 0) {
           clearInterval(state.battleTimerId);
           handleBattleAnswer(-1);
@@ -1270,15 +1300,20 @@
       }, 200);
 
       if (state.battleMode === 'ai') {
-        const aiDelayMs = Math.min(state.battleTime * 800, 2200 + Math.random() * (state.battleTime * 420));
+        const aiDelayMs = Math.min(activeTimeLimit * 800, 2200 + Math.random() * (activeTimeLimit * 420));
         state.aiTimerId = setTimeout(() => simulateAiStep(state.battleIndex, aiDelayMs / 1000), aiDelayMs);
       }
     } else {
-      // Pure count mode: no per-question countdown timeout
+      // Unlimited per-question time: show live total elapsed time without timeout
       const fill = $('battleTimerFill');
       fill.classList.remove('warn', 'danger');
       fill.style.width = `${Math.round(((state.battleIndex + 1) / state.battleQuestions.length) * 100)}%`;
-      $('battleTimerText').textContent = '純題數・不限時';
+      const updateElapsed = () => {
+        const sec = Math.floor((Date.now() - state.battleStartTime) / 1000);
+        $('battleTimerText').textContent = `不限時 · ${formatDurationMMSS(sec)}`;
+      };
+      updateElapsed();
+      state.battleTimerId = setInterval(updateElapsed, 1000);
 
       if (state.battleMode === 'ai') {
         const aiDelayMs = 2600 + Math.random() * 2600;
@@ -1291,15 +1326,17 @@
     if (state.battleMode !== 'ai') return;
     if (state.oppState.progress > qIdx) return;
     const isHit = Math.random() < (state.oppState.acc || 0.75);
+    const activeTimeLimit = Number(state.battleSettings?.timeLimit ?? state.battleTime ?? 20) || 20;
     state.oppState.progress = qIdx + 1;
+    state.oppState.durationSec = Math.round((state.oppState.durationSec || 0) + (usedSec || 4));
     if (isHit) {
       state.oppState.correct++;
       state.oppState.combo = (state.oppState.combo || 0) + 1;
       if (state.battleRule === 'count_only') {
         state.oppState.score += 100;
       } else {
-        const rem = Math.max(0, state.battleTime - usedSec);
-        const pts = 100 + Math.round((rem / state.battleTime) * 60) + Math.min(state.oppState.combo - 1, 5) * 15;
+        const rem = Math.max(0, activeTimeLimit - usedSec);
+        const pts = 100 + Math.round((rem / activeTimeLimit) * 60) + Math.min(state.oppState.combo - 1, 5) * 15;
         state.oppState.score += pts;
       }
     } else {
@@ -1311,8 +1348,9 @@
     updateOpponentHud();
   }
 
-  function updateTimerUI() {
-    const pct = Math.max(0, (state.battleTimeLeft / state.battleTime) * 100);
+  function updateTimerUI(limitOverride) {
+    const limit = Number(limitOverride ?? state.battleSettings?.timeLimit ?? state.battleTime ?? 20) || 20;
+    const pct = Math.max(0, (state.battleTimeLeft / limit) * 100);
     const fill = $('battleTimerFill');
     fill.style.width = pct + '%';
     fill.classList.toggle('warn', pct <= 45 && pct > 20);
@@ -1333,7 +1371,8 @@
       if (state.battleRule === 'count_only') {
         state.battleScore += 100;
       } else {
-        const speedBonus = Math.round((state.battleTimeLeft / state.battleTime) * 60);
+        const activeTimeLimit = Number(state.battleSettings?.timeLimit ?? state.battleTime ?? 20) || 20;
+        const speedBonus = Math.round((state.battleTimeLeft / activeTimeLimit) * 60);
         const comboBonus = Math.min(state.battleCombo - 1, 5) * 15;
         state.battleScore += 100 + speedBonus + comboBonus;
       }
@@ -1369,12 +1408,15 @@
     fb.classList.remove('hidden');
 
     if (state.battleMode === 'pvp' && state.roomCode && state.roomRole) {
+      const isLast = state.battleIndex + 1 >= state.battleQuestions.length;
+      const elapsedSec = Math.max(1, Math.round((Date.now() - state.battleStartTime) / 1000));
       window.ArenaCloud.updatePlayerProgress(state.roomCode, state.roomRole, {
         score: state.battleScore,
         progress: state.battleIndex + 1,
         correct: state.battleCorrect,
         combo: state.battleCombo,
-        finished: state.battleIndex + 1 >= state.battleQuestions.length
+        durationSec: elapsedSec,
+        finished: isLast
       });
     }
 
@@ -1388,8 +1430,10 @@
 
   function finishBattle() {
     clearInterval(state.battleTimerId);
+    clearTimeout(state.battleNextTimerId);
     clearTimeout(state.aiTimerId);
     state.battleFinished = true;
+    state.battleDurationSec = Math.max(1, Math.round((Date.now() - state.battleStartTime) / 1000));
     showBattleScreen('battle-result');
     renderBattleResultScreen(state.battleSettings || {});
   }
@@ -1399,15 +1443,17 @@
     const myAcc = Math.round((state.battleCorrect / total) * 100);
     const opp = state.oppState;
     const oppAcc = Math.round(((opp.correct || 0) / total) * 100);
+    const myTimeStr = formatDurationMMSS(state.battleDurationSec);
+    const oppTimeStr = opp.durationSec ? ` · 總時 ${formatDurationMMSS(opp.durationSec)}` : '';
 
     $('resMyName').textContent = state.user.name;
     $('resMyScore').textContent = String(state.battleScore);
-    $('resMyAcc').textContent = `${myAcc}% 正確率 (${state.battleCorrect}/${total})`;
+    $('resMyAcc').textContent = `${myAcc}% (${state.battleCorrect}/${total}) · 總時 ${myTimeStr}`;
 
     $('resOppName').textContent = opp.name || '對手';
     $('resOppScore').textContent = String(opp.score || 0);
     $('resOppAcc').textContent = opp.finished || state.battleMode === 'ai'
-      ? `${oppAcc}% 正確率 (${opp.correct || 0}/${total})`
+      ? `${oppAcc}% (${opp.correct || 0}/${total})${oppTimeStr}`
       : '對手作答中…';
 
     let outcome = 'draw';
@@ -1446,7 +1492,8 @@
         oppName: opp.name || '對手',
         myAcc,
         count: total,
-        timeLimit: (settings.rule === 'count_only' || state.battleRule === 'count_only') ? 0 : (settings.timeLimit || state.battleTime),
+        timeLimit: Number(settings.timeLimit ?? state.battleTime ?? 0),
+        durationSec: state.battleDurationSec || 0,
         categoryLabel: settings.categoryLabel || '綜合',
         items: state.battleAnswers.map((a) => ({
           qid: a.q.id,
@@ -2130,7 +2177,7 @@
             <div class="row-between">
               <div class="stack-xs" style="gap:2px;">
                 <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(h.oppName || '對手')}</strong></div>
-                <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${h.rule === 'count_only' || !h.timeLimit ? '純題數不限時' : `壓力賽 ${h.timeLimit} 秒`} · ${timeStr}</div>
+                <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${formatBattleRuleLabel(h.rule, h.timeLimit)}${h.durationSec ? ` · 總時 ${formatDurationMMSS(h.durationSec)}` : ''} · ${timeStr}</div>
               </div>
               <div style="text-align:right;">
                 <strong style="font-family:var(--font-serif); font-size:17px; color:var(--accent-text);">${h.myScore}</strong>
@@ -2264,7 +2311,7 @@
       $('historyReviewMeta').innerHTML = `
         <div>
           <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(record.oppName || '對手')}</strong></div>
-          <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${record.rule === 'count_only' || !record.timeLimit ? '純題數不限時' : `壓力賽 ${record.timeLimit} 秒`} · ${timeStr}</div>
+          <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${formatBattleRuleLabel(record.rule, record.timeLimit)}${record.durationSec ? ` · 總時 ${formatDurationMMSS(record.durationSec)}` : ''} · ${timeStr}</div>
         </div>
         <div style="text-align:right;">
           <strong style="font-family:var(--font-serif); font-size:18px; color:var(--accent-text);">${record.myScore} : ${record.oppScore}</strong>
