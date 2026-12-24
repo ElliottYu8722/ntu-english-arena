@@ -980,7 +980,12 @@
         myAcc,
         count: total,
         timeLimit: settings.timeLimit || state.battleTime,
-        categoryLabel: settings.categoryLabel || '綜合'
+        categoryLabel: settings.categoryLabel || '綜合',
+        items: state.battleAnswers.map((a) => ({
+          qid: a.q.id,
+          chosen: a.chosen,
+          isCorrect: a.isCorrect
+        }))
       });
     }
 
@@ -1452,28 +1457,54 @@
     $('statBestScore').textContent = String(best);
 
     const histEl = $('battleHistoryList');
+    state.cachedHistory = history;
     if (!history.length) {
       histEl.innerHTML = `<p class="body-muted">尚無對戰紀錄。</p>`;
     } else {
-      histEl.innerHTML = history.slice(0, 25).map((h) => {
+      histEl.innerHTML = history.slice(0, 30).map((h, idx) => {
         const dt = new Date(h.timestamp || Date.now());
         const timeStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
         const badgeCls = h.outcome === 'win' ? 'badge-matcha' : (h.outcome === 'lose' ? 'badge-shu' : 'badge-accent');
         const badgeTxt = h.outcome === 'win' ? '勝' : (h.outcome === 'lose' ? '敗' : '平');
+        const hasItems = Array.isArray(h.items) && h.items.length > 0;
         return `
-          <div class="list-item">
-            <div class="stack-xs" style="gap:2px;">
-              <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(h.oppName || '對手')}</strong></div>
-              <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${h.timeLimit} 秒 · ${timeStr}</div>
+          <div class="surface-card stack-xs" style="padding:13px 14px;">
+            <div class="row-between">
+              <div class="stack-xs" style="gap:2px;">
+                <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(h.oppName || '對手')}</strong></div>
+                <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${h.timeLimit} 秒 · ${timeStr}</div>
+              </div>
+              <div style="text-align:right;">
+                <strong style="font-family:var(--font-serif); font-size:17px; color:var(--accent-text);">${h.myScore}</strong>
+                <span class="body-muted"> : ${h.oppScore}</span>
+                <div class="body-muted" style="font-size:11px;">正確率 ${h.myAcc || 0}%</div>
+              </div>
             </div>
-            <div style="text-align:right;">
-              <strong style="font-family:var(--font-serif); font-size:17px; color:var(--accent-text);">${h.myScore}</strong>
-              <span class="body-muted"> : ${h.oppScore}</span>
-              <div class="body-muted" style="font-size:11px;">正確率 ${h.myAcc || 0}%</div>
+            <div class="row-between" style="padding-top:6px; border-top:1px solid var(--border); gap:8px;">
+              <button class="btn btn-secondary btn-sm hist-review-btn" data-hidx="${idx}" type="button" style="flex:1;">${hasItems ? '回顧題目與詳解' : '查看紀錄'}</button>
+              <button class="btn btn-secondary btn-sm hist-delete-btn" data-hid="${escapeHtml(h.id || '')}" type="button" style="color:var(--shu); border-color:var(--shu-border);">刪除</button>
             </div>
           </div>
         `;
       }).join('');
+
+      histEl.querySelectorAll('.hist-review-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rec = state.cachedHistory[Number(btn.dataset.hidx)];
+          if (rec) openHistoryReviewModal(rec);
+        });
+      });
+
+      histEl.querySelectorAll('.hist-delete-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const hid = btn.dataset.hid;
+          if (!hid) { showToast('此筆紀錄缺少識別碼'); return; }
+          if (!window.confirm('確定要刪除此筆對戰紀錄嗎？')) return;
+          await window.ArenaCloud.deleteMatch(state.user.uid, hid);
+          showToast('已刪除該筆對戰紀錄');
+          refreshRecordsTab();
+        });
+      });
     }
 
     const lb = await window.ArenaCloud.fetchLeaderboard();
@@ -1502,6 +1533,63 @@
     }
   }
 
+  let activeReviewRecord = null;
+
+  function openHistoryReviewModal(record) {
+    activeReviewRecord = record;
+    const dt = new Date(record.timestamp || Date.now());
+    const timeStr = `${dt.getFullYear()}/${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const badgeCls = record.outcome === 'win' ? 'badge-matcha' : (record.outcome === 'lose' ? 'badge-shu' : 'badge-accent');
+    const badgeTxt = record.outcome === 'win' ? '勝' : (record.outcome === 'lose' ? '敗' : '平');
+
+    $('historyReviewMeta').innerHTML = `
+      <div>
+        <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(record.oppName || '對手')}</strong></div>
+        <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${record.timeLimit} 秒 · ${timeStr}</div>
+      </div>
+      <div style="text-align:right;">
+        <strong style="font-family:var(--font-serif); font-size:18px; color:var(--accent-text);">${record.myScore} : ${record.oppScore}</strong>
+        <div class="body-muted" style="font-size:11px;">正確率 ${record.myAcc || 0}%</div>
+      </div>
+    `;
+
+    const items = Array.isArray(record.items) ? record.items : [];
+    const listEl = $('historyReviewList');
+    const saveBtn = $('historySaveWrongBtn');
+
+    if (!items.length) {
+      saveBtn.classList.add('hidden');
+      listEl.innerHTML = `<div class="explain-box"><p class="body-muted">此筆為舊版對戰紀錄，尚未保存逐題明細。之後進行的對戰皆會完整記錄每一題與詳解。</p></div>`;
+    } else {
+      saveBtn.classList.remove('hidden');
+      const qMap = getQuestionMap();
+      const pMap = getPassageMap();
+      const letters = ['A', 'B', 'C', 'D'];
+      listEl.innerHTML = items.map((it, idx) => {
+        const q = qMap[it.qid];
+        if (!q) return '';
+        const passage = q.passageId ? pMap[q.passageId] : null;
+        return `
+          <div class="explain-box stack-xs">
+            <div class="row-between">
+              <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
+              <span class="badge ${it.isCorrect ? 'badge-matcha' : 'badge-shu'}">${it.isCorrect ? '正確' : '錯誤'}</span>
+            </div>
+            ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${escapeHtml(passage.text)}</div></details>` : ''}
+            <div style="color:var(--text);">${formatStemHtml(q.question)}</div>
+            <div style="font-size:12.5px;">
+              正解：<strong>(${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</strong>
+              ${!it.isCorrect ? ` ｜ 當時作答：${it.chosen >= 0 ? `(${letters[it.chosen]}) ${escapeHtml(q.options[it.chosen])}` : '未作答'}` : ''}
+            </div>
+            <div>${escapeHtml(q.explanation || '')}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    $('historyReviewModal').classList.remove('hidden');
+  }
+
   // ==================== BOOTSTRAP ====================
   function registerPwa() {
     if ('serviceWorker' in navigator) {
@@ -1517,6 +1605,16 @@
     initStudyTab();
     initQuizTab();
     $('refreshLeaderboardBtn').addEventListener('click', refreshRecordsTab);
+    $('closeHistoryReviewBtn').addEventListener('click', () => $('historyReviewModal').classList.add('hidden'));
+    $('historySaveWrongBtn').addEventListener('click', () => {
+      if (!activeReviewRecord || !Array.isArray(activeReviewRecord.items)) return;
+      let added = 0;
+      activeReviewRecord.items.forEach((it) => {
+        if (!it.isCorrect && it.qid) { state.mistakes.add(it.qid); added++; }
+      });
+      saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+      showToast(added > 0 ? `已將本場 ${added} 題錯題收入錯題本` : '本場全對，無錯題可收錄');
+    });
     registerPwa();
   });
 })();

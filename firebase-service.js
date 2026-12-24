@@ -69,8 +69,18 @@
     try {
       const all = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '{}');
       if (!Array.isArray(all[uid])) all[uid] = [];
+      all[uid] = all[uid].filter((r) => r.id !== record.id);
       all[uid].unshift(record);
       all[uid] = all[uid].slice(0, 60);
+      localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(all));
+    } catch {}
+  }
+
+  function deleteLocalHistory(uid, matchId) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '{}');
+      if (!Array.isArray(all[uid])) return;
+      all[uid] = all[uid].filter((r) => r.id !== matchId);
       localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(all));
     } catch {}
   }
@@ -357,10 +367,12 @@
 
     // ==================== HISTORY & LEADERBOARD ====================
     async recordMatch(user, record) {
-      saveLocalHistory(user.uid, record);
-      if (!db || !user || !user.uid) return;
+      const matchId = record.id || ('m_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6));
+      const fullRecord = { ...record, id: matchId };
+      saveLocalHistory(user.uid, fullRecord);
+      if (!db || !user || !user.uid) return fullRecord;
       try {
-        await db.ref('matches/' + user.uid).push(record);
+        await db.ref(`matches/${user.uid}/${matchId}`).set(fullRecord);
         const lbRef = db.ref('leaderboard/' + user.uid);
         const snap = await lbRef.once('value');
         const cur = snap.val() || { totalPoints: 0, wins: 0, matches: 0, bestScore: 0 };
@@ -376,16 +388,28 @@
           updatedAt: Date.now()
         });
       } catch (e) { console.warn('recordMatch cloud sync error', e); }
+      return fullRecord;
+    },
+
+    async deleteMatch(uid, matchId) {
+      if (!uid || !matchId) return;
+      deleteLocalHistory(uid, matchId);
+      if (!db) return;
+      try {
+        await db.ref(`matches/${uid}/${matchId}`).remove();
+      } catch (e) { console.warn('deleteMatch cloud sync error', e); }
     },
 
     async fetchHistory(uid) {
       const local = getLocalHistory(uid);
       if (!db || !uid) return local;
       try {
-        const snap = await db.ref('matches/' + uid).limitToLast(50).once('value');
+        const snap = await db.ref('matches/' + uid).limitToLast(60).once('value');
         const val = snap.val();
         if (!val) return local;
-        return Object.values(val).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        return Object.entries(val)
+          .map(([key, item]) => ({ ...item, id: item.id || key }))
+          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
       } catch {
         return local;
       }

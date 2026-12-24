@@ -559,6 +559,25 @@
     </div>
   </div>
 
+  <!-- ==================== HISTORY REVIEW MODAL (對戰紀錄題目與詳解回顧) ==================== -->
+  <div id="historyReviewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyReviewTitle">
+    <div class="modal-card stack-md" style="max-width: 560px;">
+      <div class="row-between">
+        <div>
+          <div class="eyebrow">MATCH ARCHIVE</div>
+          <h2 id="historyReviewTitle" style="margin:3px 0 0; font-family:var(--font-serif); font-size:19px;">對戰題目回顧</h2>
+        </div>
+        <button id="closeHistoryReviewBtn" class="btn btn-secondary btn-sm" type="button">關閉</button>
+      </div>
+      <div id="historyReviewMeta" class="row-between" style="padding:10px 12px; background:var(--surface-subtle); border:1px solid var(--border); border-radius:9px;"></div>
+      <div class="row-between">
+        <span class="field-label" style="margin:0;">逐題作答與詳解</span>
+        <button id="historySaveWrongBtn" class="btn btn-outline btn-sm" type="button">錯題收入錯題本</button>
+      </div>
+      <div id="historyReviewList" class="stack-sm"></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- Firebase Compat SDK -->
