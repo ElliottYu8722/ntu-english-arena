@@ -1,8 +1,8 @@
-// NTU English Arena — Main Application Logic
+// NTU English Arena — Minimalist Japanese Edition (Unique 6-Char Code, Friends, Live Invites, Zero Emojis)
 (function () {
   const STORAGE_KEYS = {
     theme: 'ntu_arena_theme',
-    user: 'ntu_arena_user',
+    user: 'ntu_arena_user_v2',
     accent: 'ntu_arena_accent',
     mistakes: 'ntu_arena_mistakes',
     masteredVocab: 'ntu_arena_mastered_vocab',
@@ -21,7 +21,7 @@
   };
 
   const LEVEL_BADGE = {
-    1: { label: 'L1 基礎必拿', cls: 'badge-pine' },
+    1: { label: 'L1 基礎必拿', cls: 'badge-matcha' },
     2: { label: 'L2 台大高頻', cls: 'badge-accent' },
     3: { label: 'L3 高階菁英', cls: 'badge-ochre' },
     4: { label: 'L4 片語搭配', cls: 'badge-violet' }
@@ -35,6 +35,11 @@
     savedVocab: new Set(loadJson(STORAGE_KEYS.savedVocab, [])),
     examBest: loadJson(STORAGE_KEYS.examBest, {}),
 
+    // Friends & Invites
+    friends: [],
+    friendsUnsub: null,
+    invitesUnsub: null,
+
     // Battle config
     battleMode: 'pvp',
     battleCount: 10,
@@ -46,6 +51,7 @@
     roomRole: null,
     roomUnsub: null,
     battleQuestions: [],
+    battleSettings: null,
     battleIndex: 0,
     battleScore: 0,
     battleCorrect: 0,
@@ -56,7 +62,7 @@
     battleLocked: false,
     battleFinished: false,
     battleRecordSaved: false,
-    oppState: { name: '對手', avatar: '🤖', score: 0, progress: 0, correct: 0, finished: false },
+    oppState: { name: '對手', seal: '敵', score: 0, progress: 0, correct: 0, finished: false },
     aiTimerId: null,
 
     // Study state
@@ -139,12 +145,23 @@
     return a;
   }
 
+  function copyText(text, successMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast(successMsg),
+        () => showToast(`代碼：${text}`)
+      );
+    } else {
+      showToast(`代碼：${text}`);
+    }
+  }
+
   // ==================== THEME ====================
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem(STORAGE_KEYS.theme, theme);
     const meta = $('metaThemeColor');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0E1114' : '#F7F6F2');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#111315' : '#F5F2EB');
     $('themeIconSun')?.classList.toggle('hidden', theme !== 'dark');
     $('themeIconMoon')?.classList.toggle('hidden', theme === 'dark');
   }
@@ -172,59 +189,264 @@
     window.speechSynthesis.speak(u);
   }
 
-  // ==================== AUTH (NO-GOOGLE PWA LOGIN) ====================
-  let selectedAvatar = '🎓';
+  // ==================== AUTH (UNIQUE 6-CHAR CODE) & PERSONAL SETTINGS ====================
+  let onboardingSeal = '學';
+  let settingsSeal = '學';
 
   function openLoginModal() {
     $('loginModal').classList.remove('hidden');
-    if (state.user) {
-      $('loginNickname').value = state.user.name || '';
-      $('loginPin').value = state.user.pin || '';
-      selectedAvatar = state.user.avatar || '🎓';
-      document.querySelectorAll('.avatar-opt').forEach((b) => {
-        b.classList.toggle('active', b.dataset.avatar === selectedAvatar);
-      });
-    }
   }
 
   function closeLoginModal() {
     $('loginModal').classList.add('hidden');
   }
 
+  function openSettingsModal() {
+    if (!state.user) { openLoginModal(); return; }
+    $('settingsMyCode').textContent = state.user.code || '------';
+    $('settingsNickname').value = state.user.name || '';
+    settingsSeal = state.user.seal || '學';
+    $('settingsSealGrid').querySelectorAll('.seal-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.seal === settingsSeal);
+    });
+    $('switchCodeInput').value = '';
+    $('settingsModal').classList.remove('hidden');
+  }
+
+  function closeSettingsModal() {
+    $('settingsModal').classList.add('hidden');
+  }
+
   function setLoggedInUser(user) {
     state.user = user;
     saveJson(STORAGE_KEYS.user, user);
-    $('topUserAvatar').textContent = user.avatar || '🎓';
+    $('topUserSeal').textContent = user.seal || '學';
     $('topUserName').textContent = user.name;
     window.ArenaCloud?.syncUserProfile(user);
+    bindFriendsAndInvites();
     refreshRecordsTab();
   }
 
+  function bindFriendsAndInvites() {
+    if (state.friendsUnsub) { state.friendsUnsub(); state.friendsUnsub = null; }
+    if (state.invitesUnsub) { state.invitesUnsub(); state.invitesUnsub = null; }
+    if (!state.user || !state.user.uid) return;
+
+    state.friendsUnsub = window.ArenaCloud.watchFriends(state.user.uid, (list) => {
+      state.friends = list;
+      renderFriendsList();
+    });
+
+    state.invitesUnsub = window.ArenaCloud.watchInvites(state.user.uid, (invites) => {
+      renderLiveInviteBanner(invites);
+    });
+  }
+
+  function renderLiveInviteBanner(invites) {
+    const banner = $('liveInviteBanner');
+    if (!invites || !invites.length || state.roomCode) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+    const inv = invites[0];
+    const s = inv.settings || {};
+    banner.innerHTML = `
+      <div class="stack-sm">
+        <div class="row-between">
+          <div class="row-wrap" style="gap:9px;">
+            <span class="hanko-seal">${escapeHtml(inv.fromSeal || '友')}</span>
+            <div>
+              <strong style="font-size:14px;">${escapeHtml(inv.fromName || '好友')} 邀請你即時對戰</strong>
+              <div class="body-muted">${escapeHtml(s.categoryLabel || '綜合')} · ${s.count || 10} 題 · 每題 ${s.timeLimit || 20} 秒</div>
+            </div>
+          </div>
+          <span class="badge badge-shu">對戰邀請</span>
+        </div>
+        <div class="btn-grid-2">
+          <button id="acceptInviteBtn" class="btn btn-primary btn-sm" style="width:100%;" type="button">接受挑戰</button>
+          <button id="dismissInviteBtn" class="btn btn-secondary btn-sm" style="width:100%;" type="button">略過</button>
+        </div>
+      </div>
+    `;
+    banner.classList.remove('hidden');
+
+    $('acceptInviteBtn').addEventListener('click', async () => {
+      await window.ArenaCloud.dismissInvite(state.user.uid, inv.roomCode);
+      banner.classList.add('hidden');
+      switchTab('battle');
+      joinPvpRoom(inv.roomCode);
+    });
+    $('dismissInviteBtn').addEventListener('click', async () => {
+      await window.ArenaCloud.dismissInvite(state.user.uid, inv.roomCode);
+      banner.classList.add('hidden');
+    });
+  }
+
+  function renderFriendsList() {
+    const el = $('friendsListContainer');
+    if (!el) return;
+    if (!state.friends.length) {
+      el.innerHTML = `<p class="body-muted">尚未新增好友。點擊「複製我的代碼」分享給朋友，或輸入對方的 6 碼代碼加入。</p>`;
+      return;
+    }
+    el.innerHTML = state.friends.map((f) => `
+      <div class="list-item">
+        <div class="row-wrap" style="gap:10px; min-width:0;">
+          <span class="hanko-seal indigo">${escapeHtml(f.seal || '友')}</span>
+          <div style="min-width:0;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <strong style="font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.name)}</strong>
+              <span class="status-dot ${f.online ? '' : 'offline'}" title="${f.online ? '線上' : '離線'}"></span>
+            </div>
+            <div class="body-muted" style="font-size:11.5px; font-family:ui-monospace,monospace; letter-spacing:0.08em;">${escapeHtml(f.code)} · ${f.online ? '線上' : '離線'}</div>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-sm challenge-friend-btn" data-fuid="${escapeHtml(f.uid)}" data-fname="${escapeHtml(f.name)}" type="button">邀請對戰</button>
+      </div>
+    `).join('');
+
+    el.querySelectorAll('.challenge-friend-btn').forEach((btn) => {
+      btn.addEventListener('click', () => challengeFriend(btn.dataset.fuid, btn.dataset.fname));
+    });
+  }
+
+  async function challengeFriend(friendUid, friendName) {
+    if (!state.user) { openLoginModal(); return; }
+    const cat = $('battleCategorySelect').value;
+    const pool = shuffle(filterQuestions(cat));
+    if (pool.length < state.battleCount) {
+      showToast(`此分類僅有 ${pool.length} 題，不足 ${state.battleCount} 題`);
+      return;
+    }
+    const picked = pool.slice(0, state.battleCount);
+    const settings = {
+      count: state.battleCount,
+      timeLimit: state.battleTime,
+      category: cat,
+      categoryLabel: getCategoryLabel(cat)
+    };
+    try {
+      const code = await window.ArenaCloud.createRoom(state.user, settings, picked.map((q) => q.id));
+      await window.ArenaCloud.sendBattleInvite(state.user, friendUid, code, settings);
+      state.roomCode = code;
+      state.roomRole = 'host';
+      enterLobby(code);
+      showToast(`已向 ${friendName} 發送對戰邀請`);
+    } catch (err) {
+      showToast(err.message || '發送邀請失敗');
+    }
+  }
+
   function initAuth() {
-    document.querySelectorAll('.avatar-opt').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        selectedAvatar = btn.dataset.avatar;
-        document.querySelectorAll('.avatar-opt').forEach((b) => b.classList.toggle('active', b === btn));
+    // Onboarding mode tabs
+    $('authModeTabs').querySelectorAll('.seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        const mode = b.dataset.amode;
+        $('authModeTabs').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        $('authNewPanel').classList.toggle('hidden', mode !== 'new');
+        $('authRecoverPanel').classList.toggle('hidden', mode !== 'recover');
       });
     });
 
-    $('loginSubmitBtn').addEventListener('click', () => {
-      const name = $('loginNickname').value.trim();
-      const pin = $('loginPin').value.trim();
-      if (!name) { showToast('請輸入玩家暱稱'); return; }
-      if (!/^\d{4}$/.test(pin)) { showToast('請輸入 4 位數字 PIN 碼'); return; }
-      const uid = window.ArenaCloud.hashUid(name, pin);
-      setLoggedInUser({ uid, name, pin, avatar: selectedAvatar });
-      closeLoginModal();
-      showToast(`歡迎回來，${name}！`);
-      checkUrlRoomInvite();
+    $('sealGrid').querySelectorAll('.seal-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        onboardingSeal = btn.dataset.seal;
+        $('sealGrid').querySelectorAll('.seal-opt').forEach((b) => b.classList.toggle('active', b === btn));
+      });
     });
 
-    $('userProfileBtn').addEventListener('click', openLoginModal);
-    $('switchAccountBtn').addEventListener('click', openLoginModal);
+    $('settingsSealGrid').querySelectorAll('.seal-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        settingsSeal = btn.dataset.seal;
+        $('settingsSealGrid').querySelectorAll('.seal-opt').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    $('createProfileBtn').addEventListener('click', async () => {
+      const name = $('loginNickname').value.trim();
+      if (!name) { showToast('請輸入玩家暱稱'); return; }
+      try {
+        $('createProfileBtn').disabled = true;
+        const user = await window.ArenaCloud.registerNewUser(name, onboardingSeal);
+        setLoggedInUser(user);
+        closeLoginModal();
+        showToast(`檔案建立完成，專屬代碼：${user.code}`);
+        checkUrlRoomInvite();
+      } catch (err) {
+        showToast(err.message || '建立失敗，請稍後再試');
+      } finally {
+        $('createProfileBtn').disabled = false;
+      }
+    });
+
+    $('recoverProfileBtn').addEventListener('click', async () => {
+      try {
+        $('recoverProfileBtn').disabled = true;
+        const user = await window.ArenaCloud.loginByCode($('recoverCodeInput').value);
+        setLoggedInUser(user);
+        closeLoginModal();
+        showToast(`歡迎回來，${user.name}`);
+        checkUrlRoomInvite();
+      } catch (err) {
+        showToast(err.message || '代碼驗證失敗');
+      } finally {
+        $('recoverProfileBtn').disabled = false;
+      }
+    });
+
+    // Personal Settings modal actions
+    $('userProfileBtn').addEventListener('click', openSettingsModal);
+    $('openSettingsFromRecordsBtn').addEventListener('click', openSettingsModal);
+    $('closeSettingsBtn').addEventListener('click', closeSettingsModal);
+    $('settingsCopyCodeBtn').addEventListener('click', () => {
+      if (state.user?.code) copyText(state.user.code, `已複製專屬代碼：${state.user.code}`);
+    });
+    $('copyMyCodeQuickBtn').addEventListener('click', () => {
+      if (state.user?.code) copyText(state.user.code, `已複製我的專屬代碼：${state.user.code}`);
+    });
+
+    $('saveSettingsBtn').addEventListener('click', () => {
+      const newName = $('settingsNickname').value.trim();
+      if (!newName) { showToast('暱稱不可為空'); return; }
+      const updated = { ...state.user, name: newName, seal: settingsSeal };
+      setLoggedInUser(updated);
+      closeSettingsModal();
+      showToast('已更新個人資料');
+    });
+
+    $('switchCodeBtn').addEventListener('click', async () => {
+      try {
+        $('switchCodeBtn').disabled = true;
+        const user = await window.ArenaCloud.loginByCode($('switchCodeInput').value);
+        setLoggedInUser(user);
+        closeSettingsModal();
+        showToast(`已切換帳號：${user.name}`);
+      } catch (err) {
+        showToast(err.message || '找不到此代碼');
+      } finally {
+        $('switchCodeBtn').disabled = false;
+      }
+    });
+
+    // Add friend action
+    $('addFriendBtn').addEventListener('click', async () => {
+      if (!state.user) { openLoginModal(); return; }
+      const raw = $('addFriendCodeInput').value;
+      try {
+        $('addFriendBtn').disabled = true;
+        const added = await window.ArenaCloud.addFriendByCode(state.user, raw);
+        $('addFriendCodeInput').value = '';
+        showToast(`已加入好友：${added.name}`);
+      } catch (err) {
+        showToast(err.message || '加入好友失敗');
+      } finally {
+        $('addFriendBtn').disabled = false;
+      }
+    });
 
     const savedUser = loadJson(STORAGE_KEYS.user, null);
-    if (savedUser && savedUser.uid && savedUser.name) {
+    if (savedUser && savedUser.uid && savedUser.code && savedUser.name) {
       setLoggedInUser(savedUser);
       setTimeout(checkUrlRoomInvite, 400);
     } else {
@@ -239,9 +461,7 @@
       $('joinRoomInput').value = room;
       switchTab('battle');
       joinPvpRoom(room);
-      // Clean URL without reload
-      const cleanUrl = window.location.pathname;
-      window.history.replaceState({}, '', cleanUrl);
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }
 
@@ -297,7 +517,6 @@
   }
 
   function initBattleSetup() {
-    // Mode switch
     $('battleModeGroup').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.battleMode = b.dataset.bmode;
@@ -307,7 +526,6 @@
       });
     });
 
-    // Count
     $('battleCountGroup').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.battleCount = Number(b.dataset.bcount);
@@ -315,7 +533,6 @@
       });
     });
 
-    // Time
     $('battleTimeGroup').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.battleTime = Number(b.dataset.btime);
@@ -323,7 +540,6 @@
       });
     });
 
-    // AI level
     $('aiLevelGroup').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.aiLevel = b.dataset.ailevel;
@@ -346,10 +562,7 @@
     $('copyRoomLinkBtn').addEventListener('click', () => {
       if (!state.roomCode) return;
       const url = `${window.location.origin}${window.location.pathname}?room=${state.roomCode}`;
-      navigator.clipboard?.writeText(url).then(
-        () => showToast('已複製對戰邀請連結！傳給好友點擊即可加入'),
-        () => showToast(`房號：${state.roomCode}`)
-      );
+      copyText(url, '已複製對戰邀請連結');
     });
 
     $('hostStartBattleBtn').addEventListener('click', async () => {
@@ -359,11 +572,8 @@
 
     $('battleAgainBtn').addEventListener('click', () => {
       cleanupRoomWatch();
-      if (state.battleMode === 'ai') {
-        startAiBattle();
-      } else {
-        showBattleScreen('battle-setup');
-      }
+      if (state.battleMode === 'ai') startAiBattle();
+      else showBattleScreen('battle-setup');
     });
 
     $('battleBackBtn').addEventListener('click', () => {
@@ -374,13 +584,10 @@
     $('saveAllWrongBtn').addEventListener('click', () => {
       let added = 0;
       state.battleAnswers.forEach((a) => {
-        if (!a.isCorrect) {
-          state.mistakes.add(a.q.id);
-          added++;
-        }
+        if (!a.isCorrect) { state.mistakes.add(a.q.id); added++; }
       });
       saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
-      showToast(added > 0 ? `已將本場 ${added} 題錯題收入錯題本！` : '本場全對，沒有錯題！');
+      showToast(added > 0 ? `已將 ${added} 題錯題收入錯題本` : '本場全對，無錯題可收錄');
     });
   }
 
@@ -436,6 +643,7 @@
   }
 
   function enterLobby(code) {
+    $('liveInviteBanner').classList.add('hidden');
     showBattleScreen('battle-lobby');
     $('lobbyRoomCode').textContent = code;
     if (state.roomUnsub) state.roomUnsub();
@@ -449,7 +657,6 @@
         return;
       }
 
-      // Render settings pills
       const s = room.settings || {};
       $('lobbySettingsSummary').innerHTML = `
         <span class="badge badge-accent">${escapeHtml(s.categoryLabel || '綜合')}</span>
@@ -457,17 +664,22 @@
         <span class="badge">每題 ${s.timeLimit || 20} 秒</span>
       `;
 
-      // Render players
       const host = room.host;
       const guest = room.guest;
       $('lobbyPlayersList').innerHTML = `
         <div class="list-item">
-          <div><strong>${escapeHtml(host.avatar)} ${escapeHtml(host.name)}</strong> <span class="badge badge-pine">房主</span></div>
-          <span class="badge badge-pine">已就緒</span>
+          <div class="row-wrap" style="gap:9px;">
+            <span class="hanko-seal">${escapeHtml(host.seal || '主')}</span>
+            <strong>${escapeHtml(host.name)}</strong>
+            <span class="badge badge-matcha">房主</span>
+          </div>
+          <span class="badge badge-matcha">就緒</span>
         </div>
         <div class="list-item">
-          <div>${guest ? `<strong>${escapeHtml(guest.avatar)} ${escapeHtml(guest.name)}</strong> <span class="badge badge-accent">挑戰者</span>` : '<span class="body-muted">等待對手加入中…</span>'}</div>
-          <span class="badge ${guest ? 'badge-pine' : ''}">${guest ? '已就緒' : '空位'}</span>
+          <div class="row-wrap" style="gap:9px;">
+            ${guest ? `<span class="hanko-seal indigo">${escapeHtml(guest.seal || '客')}</span><strong>${escapeHtml(guest.name)}</strong><span class="badge badge-accent">挑戰者</span>` : '<span class="body-muted">等待對手進入房間…</span>'}
+          </div>
+          <span class="badge ${guest ? 'badge-matcha' : ''}">${guest ? '就緒' : '空席'}</span>
         </div>
       `;
 
@@ -475,30 +687,26 @@
         $('hostStartBattleBtn').classList.remove('hidden');
         $('guestWaitMsg').classList.add('hidden');
         $('hostStartBattleBtn').disabled = !guest;
-        $('hostStartBattleBtn').textContent = guest ? '🔥 雙方就緒！立即開始對戰' : '等待對手加入中…';
+        $('hostStartBattleBtn').textContent = guest ? '雙方就緒・開始對戰' : '等待對手進入房間…';
       } else {
         $('hostStartBattleBtn').classList.add('hidden');
         $('guestWaitMsg').classList.remove('hidden');
       }
 
-      // Sync opponent HUD during/after battle
       const opp = state.roomRole === 'host' ? room.guest : room.host;
       if (opp) {
         state.oppState = {
           name: opp.name,
-          avatar: opp.avatar,
+          seal: opp.seal || '友',
           score: opp.score || 0,
           progress: opp.progress || 0,
           correct: opp.correct || 0,
           finished: !!opp.finished
         };
         updateOpponentHud();
-        if (state.battleFinished) {
-          renderBattleResultScreen(room.settings);
-        }
+        if (state.battleFinished) renderBattleResultScreen(room.settings);
       }
 
-      // Launch battle when host starts
       if (room.status === 'playing' && !battleLaunched) {
         battleLaunched = true;
         const qMap = getQuestionMap();
@@ -522,15 +730,15 @@
     }
     const picked = pool.slice(0, state.battleCount);
     const aiProfiles = {
-      easy: { name: 'AI 穩健派 (B2)', avatar: '🤖', acc: 0.62 },
-      medium: { name: 'AI 上榜生 (C1)', avatar: '🦉', acc: 0.78 },
-      hard: { name: 'AI 滿分王 (C2)', avatar: '👑', acc: 0.90 }
+      easy: { name: '模擬對手 B2', seal: '穩', acc: 0.62 },
+      medium: { name: '模擬對手 C1', seal: '研', acc: 0.78 },
+      hard: { name: '模擬對手 C2', seal: '極', acc: 0.90 }
     };
     const prof = aiProfiles[state.aiLevel] || aiProfiles.medium;
     state.battleMode = 'ai';
     state.oppState = {
       name: prof.name,
-      avatar: prof.avatar,
+      seal: prof.seal,
       acc: prof.acc,
       score: 0,
       progress: 0,
@@ -558,20 +766,20 @@
     state.battleRecordSaved = false;
 
     showBattleScreen('battle-arena');
-    $('hudMyName').textContent = `${state.user.avatar} ${state.user.name}`;
+    $('hudMyName').textContent = state.user.name;
     $('hudMyScore').textContent = '0';
-    $('hudMyMeta').textContent = 'Combo 0';
+    $('hudMyMeta').textContent = '連擊 0';
     updateOpponentHud();
     renderBattleQuestion();
   }
 
   function updateOpponentHud() {
     const o = state.oppState;
-    $('hudOppName').textContent = `${o.avatar || '🤖'} ${o.name || '對手'}`;
+    $('hudOppName').textContent = o.name || '對手';
     $('hudOppScore').textContent = String(o.score || 0);
     $('hudOppMeta').textContent = o.finished
       ? `已完賽 (${o.correct}/${state.battleQuestions.length})`
-      : `第 ${o.progress || 0}/${state.battleQuestions.length} 題`;
+      : `進度 ${o.progress || 0}/${state.battleQuestions.length}`;
   }
 
   function renderBattleQuestion() {
@@ -586,7 +794,6 @@
     $('battleQMeta').textContent = `${q.examLabel || q.exam} · ${CAT_LABELS[q.category] || q.category}`;
     $('battleFeedbackBox').classList.add('hidden');
 
-    // Passage if cloze/reading
     const pBox = $('battlePassageBox');
     const passage = q.passageId ? getPassageMap()[q.passageId] : null;
     if (passage) {
@@ -610,7 +817,6 @@
       optsEl.appendChild(btn);
     });
 
-    // Start countdown
     updateTimerUI();
     state.battleTimerId = setInterval(() => {
       state.battleTimeLeft = Math.max(0, +(state.battleTimeLeft - 0.2).toFixed(1));
@@ -621,12 +827,9 @@
       }
     }, 200);
 
-    // Simulate AI opponent answer for this question
     if (state.battleMode === 'ai') {
       const aiDelayMs = Math.min(state.battleTime * 800, 2200 + Math.random() * (state.battleTime * 420));
-      state.aiTimerId = setTimeout(() => {
-        simulateAiStep(state.battleIndex, aiDelayMs / 1000);
-      }, aiDelayMs);
+      state.aiTimerId = setTimeout(() => simulateAiStep(state.battleIndex, aiDelayMs / 1000), aiDelayMs);
     }
   }
 
@@ -680,13 +883,11 @@
 
     state.battleAnswers.push({ q, chosen: choiceIdx, isCorrect });
 
-    // Ensure AI advances if player answered faster than AI timer
     if (state.battleMode === 'ai' && state.oppState.progress <= state.battleIndex) {
       clearTimeout(state.aiTimerId);
       simulateAiStep(state.battleIndex, state.battleTime * (0.35 + Math.random() * 0.35));
     }
 
-    // Highlight buttons
     const btns = $('battleOptions').querySelectorAll('.option-btn');
     btns.forEach((b, i) => {
       b.disabled = true;
@@ -695,13 +896,13 @@
     });
 
     $('hudMyScore').textContent = String(state.battleScore);
-    $('hudMyMeta').textContent = isCorrect ? `🔥 Combo ${state.battleCombo}` : 'Combo 0';
+    $('hudMyMeta').textContent = `連擊 ${state.battleCombo}`;
 
     const fb = $('battleFeedbackBox');
-    fb.innerHTML = `<strong>${isCorrect ? '✅ 答對！' : (choiceIdx === -1 ? '⏱️ 時間到！' : '❌ 答錯')}</strong> ${escapeHtml(q.explanation || '')}`;
+    const verdict = isCorrect ? '答對' : (choiceIdx === -1 ? '逾時未答' : '答錯');
+    fb.innerHTML = `<strong>${verdict}</strong>｜${escapeHtml(q.explanation || '')}`;
     fb.classList.remove('hidden');
 
-    // Sync to Firebase RTDB if PvP
     if (state.battleMode === 'pvp' && state.roomCode && state.roomRole) {
       window.ArenaCloud.updatePlayerProgress(state.roomCode, state.roomRole, {
         score: state.battleScore,
@@ -714,11 +915,8 @@
 
     setTimeout(() => {
       state.battleIndex++;
-      if (state.battleIndex < state.battleQuestions.length) {
-        renderBattleQuestion();
-      } else {
-        finishBattle();
-      }
+      if (state.battleIndex < state.battleQuestions.length) renderBattleQuestion();
+      else finishBattle();
     }, 1350);
   }
 
@@ -736,15 +934,15 @@
     const opp = state.oppState;
     const oppAcc = Math.round(((opp.correct || 0) / total) * 100);
 
-    $('resMyName').textContent = `${state.user.avatar} ${state.user.name}`;
+    $('resMyName').textContent = state.user.name;
     $('resMyScore').textContent = String(state.battleScore);
     $('resMyAcc').textContent = `${myAcc}% 正確率 (${state.battleCorrect}/${total})`;
 
-    $('resOppName').textContent = `${opp.avatar || '🤖'} ${opp.name || '對手'}`;
+    $('resOppName').textContent = opp.name || '對手';
     $('resOppScore').textContent = String(opp.score || 0);
     $('resOppAcc').textContent = opp.finished || state.battleMode === 'ai'
       ? `${oppAcc}% 正確率 (${opp.correct || 0}/${total})`
-      : '對手作答中（分數即時更新）…';
+      : '對手作答中…';
 
     let outcome = 'draw';
     if (state.battleScore > (opp.score || 0)) outcome = 'win';
@@ -754,23 +952,22 @@
     const title = $('battleOutcomeTitle');
     if (state.battleMode === 'pvp' && !opp.finished) {
       badge.className = 'badge badge-ochre';
-      badge.textContent = '⏳ 等待對手完賽';
-      title.textContent = '你已完賽！等待對手結算…';
+      badge.textContent = '待結算';
+      title.textContent = '等待對手完賽';
     } else if (outcome === 'win') {
-      badge.className = 'badge badge-pine';
-      badge.textContent = '🏆 勝利 VICTORY';
-      title.textContent = '精彩獲勝！手感火燙！';
+      badge.className = 'badge badge-matcha';
+      badge.textContent = '勝・VICTORY';
+      title.textContent = '旗開得勝';
     } else if (outcome === 'lose') {
-      badge.className = 'badge badge-crimson';
-      badge.textContent = '💪 惜敗 DEFEAT';
-      title.textContent = '差一點！快檢討錯題再戰！';
+      badge.className = 'badge badge-shu';
+      badge.textContent = '敗・DEFEAT';
+      title.textContent = '再接再厲';
     } else {
       badge.className = 'badge badge-accent';
-      badge.textContent = '🤝 平手 DRAW';
-      title.textContent = '勢均力敵的精彩對決！';
+      badge.textContent = '平・DRAW';
+      title.textContent = '勢均力敵';
     }
 
-    // Save record once (for AI immediately, for PvP once opponent finishes or after 1st finish)
     if (!state.battleRecordSaved && (state.battleMode === 'ai' || opp.finished)) {
       state.battleRecordSaved = true;
       window.ArenaCloud.recordMatch(state.user, {
@@ -787,35 +984,33 @@
       });
     }
 
-    // Render review list
     const letters = ['A', 'B', 'C', 'D'];
     $('battleReviewList').innerHTML = state.battleAnswers.map((item, idx) => `
       <div class="explain-box">
         <div class="row-between" style="margin-bottom:4px;">
           <strong>#${idx + 1} · ${escapeHtml(item.q.examLabel || item.q.exam)}</strong>
-          <span class="badge ${item.isCorrect ? 'badge-pine' : 'badge-crimson'}">${item.isCorrect ? '答對' : '答錯'}</span>
+          <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : '錯誤'}</span>
         </div>
-        <div style="color:var(--text); margin-bottom:6px;">${escapeHtml(item.q.question)}</div>
+        <div style="color:var(--text); margin-bottom:6px;">${formatStemHtml(item.q.question)}</div>
         <div style="font-size:12.5px; margin-bottom:4px;">
           正解：<strong>(${letters[item.q.answer]}) ${escapeHtml(item.q.options[item.q.answer])}</strong>
-          ${!item.isCorrect ? ` ｜ 你的選擇：${item.chosen >= 0 ? `(${letters[item.chosen]}) ${escapeHtml(item.q.options[item.chosen])}` : '未作答'}` : ''}
+          ${!item.isCorrect ? ` ｜ 你的作答：${item.chosen >= 0 ? `(${letters[item.chosen]}) ${escapeHtml(item.q.options[item.chosen])}` : '未作答'}` : ''}
         </div>
         <div>${escapeHtml(item.q.explanation || '')}</div>
       </div>
     `).join('');
   }
 
-  // ==================== STUDY TAB (學習專區) ====================
+  // ==================== STUDY TAB ====================
   function initStudyTab() {
     $('accentLabel').textContent = state.accent === 'en-GB' ? 'UK' : 'US';
     $('accentToggleBtn').addEventListener('click', () => {
       state.accent = state.accent === 'en-US' ? 'en-GB' : 'en-US';
       localStorage.setItem(STORAGE_KEYS.accent, state.accent);
       $('accentLabel').textContent = state.accent === 'en-GB' ? 'UK' : 'US';
-      showToast(`已切換為${state.accent === 'en-GB' ? '英式 (UK)' : '美式 (US)'}發音`);
+      showToast(`發音已切換為${state.accent === 'en-GB' ? '英式 (UK)' : '美式 (US)'}`);
     });
 
-    // Sub-tabs
     $('studySubTabs').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const target = b.dataset.stab;
@@ -826,7 +1021,6 @@
       });
     });
 
-    // Vocab level chips
     $('vocabLevelChips').querySelectorAll('.chip').forEach((c) => {
       c.addEventListener('click', () => {
         state.vocabLevel = c.dataset.vlevel;
@@ -835,7 +1029,6 @@
       });
     });
 
-    // Build dynamic category chips
     const cats = Array.from(new Set(getVocabList().map((v) => v.category).filter(Boolean)));
     const catWrap = $('vocabCatChips');
     catWrap.innerHTML = `<button class="chip active" data-vcat="all" type="button">全部主題</button>` +
@@ -851,7 +1044,7 @@
     $('vocabSearchInput').addEventListener('input', renderVocabList);
     $('toggleMaskBtn').addEventListener('click', () => {
       state.vocabMask = !state.vocabMask;
-      $('toggleMaskBtn').textContent = state.vocabMask ? '👁️ 顯示中文' : '🙈 遮中文';
+      $('toggleMaskBtn').textContent = state.vocabMask ? '顯示中文' : '遮蔽中文';
       renderVocabList();
     });
 
@@ -882,7 +1075,7 @@
 
     const container = $('vocabListContainer');
     if (!filtered.length) {
-      container.innerHTML = `<div class="surface-card"><p class="body-muted">找不到符合條件的單字。</p></div>`;
+      container.innerHTML = `<div class="surface-card"><p class="body-muted">無符合條件之詞彙。</p></div>`;
       return;
     }
 
@@ -898,9 +1091,11 @@
               <span class="vocab-pos">${escapeHtml(v.pos || '')}</span>
             </div>
             <div class="row-wrap" style="gap:5px;">
-              <button class="icon-chip v-speak-btn" type="button" title="發音">🔊</button>
-              <button class="icon-chip v-save-btn" type="button" title="加入生字本">${isSaved ? '⭐' : '☆'}</button>
-              <button class="icon-chip v-master-btn" type="button" style="${isMastered ? 'border-color:var(--pine); color:var(--pine);' : ''}">${isMastered ? '✓ 已熟' : '熟記'}</button>
+              <button class="icon-chip v-speak-btn" type="button" title="發音" aria-label="發音">
+                <svg class="svg-icon" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              </button>
+              <button class="icon-chip v-save-btn" type="button" style="${isSaved ? 'border-color:var(--ochre); color:var(--ochre);' : ''}">${isSaved ? '已收錄' : '收錄'}</button>
+              <button class="icon-chip v-master-btn" type="button" style="${isMastered ? 'border-color:var(--matcha); color:var(--matcha);' : ''}">${isMastered ? '已熟記' : '熟記'}</button>
             </div>
           </div>
           <div class="row-wrap">
@@ -908,13 +1103,13 @@
             ${v.category ? `<span class="badge">${escapeHtml(v.category)}</span>` : ''}
             ${(v.sources || []).map((s) => `<span class="badge">${escapeHtml(s)}</span>`).join('')}
           </div>
-          <div class="vocab-meaning ${state.vocabMask ? 'masked' : ''}" title="${state.vocabMask ? '點擊偷看中文' : ''}">${escapeHtml(v.meaning)}</div>
+          <div class="vocab-meaning ${state.vocabMask ? 'masked' : ''}" title="${state.vocabMask ? '點擊查看釋義' : ''}">${escapeHtml(v.meaning)}</div>
           ${v.example ? `<div class="vocab-example">${escapeHtml(v.example)}</div>` : ''}
-          ${v.note ? `<div class="vocab-note">💡 ${escapeHtml(v.note)}</div>` : ''}
-          ${v.confusable ? `<div class="vocab-note">⚠️ 易混淆：${escapeHtml(v.confusable)}</div>` : ''}
+          ${v.note ? `<div class="vocab-note">註記：${escapeHtml(v.note)}</div>` : ''}
+          ${v.confusable ? `<div class="vocab-note">辨析：${escapeHtml(v.confusable)}</div>` : ''}
         </div>
       `;
-    }).join('') + (filtered.length > 120 ? `<p class="body-muted" style="text-align:center;">顯示前 120 筆（共 ${filtered.length} 筆），請用篩選或搜尋縮小範圍。</p>` : '');
+    }).join('') + (filtered.length > 120 ? `<p class="body-muted" style="text-align:center;">顯示前 120 筆（共 ${filtered.length} 筆），請使用篩選或搜尋縮小範圍。</p>` : '');
 
     container.querySelectorAll('.vocab-card').forEach((card) => {
       const word = card.dataset.word;
@@ -943,12 +1138,12 @@
     $('study-grammar').innerHTML = guides.map((g) => `
       <div class="surface-card stack-xs">
         <div class="row-between">
-          <strong style="font-size:15px;">${escapeHtml(g.title)}</strong>
-          <span class="badge badge-crimson">${escapeHtml(g.freq)}</span>
+          <strong style="font-family:var(--font-serif); font-size:15px;">${escapeHtml(g.title)}</strong>
+          <span class="badge badge-shu">${escapeHtml(g.freq)}</span>
         </div>
         <div class="vocab-example"><strong>公式：</strong>${escapeHtml(g.formula)}</div>
-        <div class="vocab-note"><strong>⚠️ 考場陷阱：</strong>${escapeHtml(g.trap)}</div>
-        <div class="vocab-note" style="color:var(--accent-text);"><strong>原題例句：</strong>${escapeHtml(g.example)}</div>
+        <div class="vocab-note"><strong>陷阱：</strong>${escapeHtml(g.trap)}</div>
+        <div class="vocab-note" style="color:var(--accent-text);"><strong>例句：</strong>${escapeHtml(g.example)}</div>
       </div>
     `).join('');
   }
@@ -972,18 +1167,18 @@
       </div>
 
       <div class="surface-card stack-sm">
-        <h3 class="card-heading" style="margin:0;">📊 9 份考卷題型分布統計（共 ${qs.length} 題）</h3>
+        <h3 class="card-heading" style="margin:0;">歷屆題型比例（共 ${qs.length} 題）</h3>
         ${Object.entries(counts).map(([k, v]) => `
           <div class="bar-row">
-            <span style="width:84px; font-weight:600;">${CAT_LABELS[k]}</span>
+            <span style="width:80px; font-weight:600;">${CAT_LABELS[k]}</span>
             <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v / total) * 100)}%"></div></div>
-            <span style="width:62px; text-align:right; color:var(--muted);">${v} 題 (${Math.round((v / total) * 100)}%)</span>
+            <span style="width:66px; text-align:right; color:var(--muted);">${v} 題 (${Math.round((v / total) * 100)}%)</span>
           </div>
         `).join('')}
       </div>
 
       <div class="surface-card stack-sm">
-        <h3 class="card-heading" style="margin:0;">🔍 歷屆命題核心趨勢</h3>
+        <h3 class="card-heading" style="margin:0;">命題趨勢解析</h3>
         ${info.trends.map((t) => `
           <div class="explain-box">
             <strong>${escapeHtml(t.title)}</strong>
@@ -993,7 +1188,7 @@
       </div>
 
       <div class="surface-card stack-sm">
-        <h3 class="card-heading" style="margin:0;">🚀 考場高分搶分 SOP</h3>
+        <h3 class="card-heading" style="margin:0;">考場高分策略</h3>
         ${info.highScoreSOP.map((s) => `
           <div class="explain-box">
             <strong>${escapeHtml(s.step)}</strong>
@@ -1004,7 +1199,7 @@
     `;
   }
 
-  // ==================== QUIZ TAB (測驗專區) ====================
+  // ==================== QUIZ TAB ====================
   function showQuizScreen(screen) {
     ['quiz-setup', 'quiz-runner', 'quiz-result'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== screen);
@@ -1025,7 +1220,7 @@
       const cnt = Number($('quizCountSelect').value);
       const pool = shuffle(filterQuestions(cat, diff));
       if (!pool.length) {
-        showToast(cat === 'mistakes' ? '目前錯題本是空的，真棒！' : '找不到符合條件的題目');
+        showToast(cat === 'mistakes' ? '錯題本目前為空' : '無符合條件的題目');
         return;
       }
       startQuizSession(pool.slice(0, Math.min(cnt, pool.length)), null);
@@ -1037,10 +1232,7 @@
     });
 
     $('quizPrevBtn').addEventListener('click', () => {
-      if (state.quizIndex > 0) {
-        state.quizIndex--;
-        renderQuizQuestion();
-      }
+      if (state.quizIndex > 0) { state.quizIndex--; renderQuizQuestion(); }
     });
 
     $('quizNextBtn').addEventListener('click', () => {
@@ -1060,7 +1252,7 @@
         showToast('已從錯題本移除');
       } else {
         state.mistakes.add(q.id);
-        showToast('已加入錯題本');
+        showToast('已收入錯題本');
       }
       saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
       updateQuizBookmarkBtn();
@@ -1069,7 +1261,7 @@
     $('quizBackSetupBtn').addEventListener('click', () => showQuizScreen('quiz-setup'));
     $('quizRetryWrongBtn').addEventListener('click', () => {
       const wrongQs = state.quizQuestions.filter((q) => state.quizAnswers[q.id] !== q.answer);
-      if (!wrongQs.length) { showToast('本回全對，沒有錯題可重練！'); return; }
+      if (!wrongQs.length) { showToast('本回全對，無錯題可重練'); return; }
       startQuizSession(wrongQs, null);
     });
 
@@ -1083,10 +1275,10 @@
       return `
         <button class="exam-card" data-exam="${escapeHtml(ex.code)}" type="button">
           <div class="row-between">
-            <span class="badge badge-accent">${ex.year} 年 · ${ex.track} 卷</span>
-            ${best !== undefined ? `<span class="badge badge-pine">最高 ${best} 分</span>` : ''}
+            <span class="badge badge-accent">${ex.year} · ${ex.track} 卷</span>
+            ${best !== undefined ? `<span class="badge badge-matcha">最高 ${best} 分</span>` : ''}
           </div>
-          <strong style="font-size:14.5px;">${escapeHtml(ex.label)}</strong>
+          <strong style="font-size:14px;">${escapeHtml(ex.label)}</strong>
           <span class="body-muted">${ex.count} 題完整試卷</span>
         </button>
       `;
@@ -1096,7 +1288,7 @@
       card.addEventListener('click', () => {
         const code = card.dataset.exam;
         const qs = getQuestions().filter((q) => q.exam === code).sort((a, b) => a.num - b.num);
-        if (!qs.length) { showToast('此考卷尚無題目'); return; }
+        if (!qs.length) return;
         startQuizSession(qs, code);
       });
     });
@@ -1124,7 +1316,7 @@
   function updateQuizBookmarkBtn() {
     const q = state.quizQuestions[state.quizIndex];
     const saved = q && state.mistakes.has(q.id);
-    $('quizBookmarkBtn').textContent = saved ? '★ 已收錯題' : '☆ 收藏錯題';
+    $('quizBookmarkBtn').textContent = saved ? '已收錯題' : '收藏錯題';
   }
 
   function renderQuizQuestion() {
@@ -1176,14 +1368,14 @@
 
     const expBox = $('quizExplainBox');
     if (showInstant) {
-      expBox.innerHTML = `<strong>${chosen === q.answer ? '✅ 正確！' : '❌ 答錯'}</strong> 正解為 (${letters[q.answer]})。<br>${escapeHtml(q.explanation || '')}`;
+      expBox.innerHTML = `<strong>${chosen === q.answer ? '正確' : '錯誤'}</strong>｜正解為 (${letters[q.answer]})。<br>${escapeHtml(q.explanation || '')}`;
       expBox.classList.remove('hidden');
     } else {
       expBox.classList.add('hidden');
     }
 
     $('quizPrevBtn').disabled = state.quizIndex === 0;
-    $('quizNextBtn').textContent = state.quizIndex === total - 1 ? '交卷看成績' : '下一題';
+    $('quizNextBtn').textContent = state.quizIndex === total - 1 ? '交卷結算' : '下一題';
   }
 
   function finishQuizSession() {
@@ -1217,9 +1409,9 @@
     $('quizScoreSub').textContent = `答對 ${correct} / ${total} 題 · 用時 ${m}:${s}`;
     $('quizCatBreakdown').innerHTML = Object.entries(catStats).map(([k, v]) => `
       <div class="bar-row">
-        <span style="width:84px; font-weight:600;">${CAT_LABELS[k] || k}</span>
+        <span style="width:80px; font-weight:600;">${CAT_LABELS[k] || k}</span>
         <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v.ok / v.total) * 100)}%"></div></div>
-        <span style="width:66px; text-align:right; color:var(--muted);">${v.ok}/${v.total} (${Math.round((v.ok / v.total) * 100)}%)</span>
+        <span style="width:68px; text-align:right; color:var(--muted);">${v.ok}/${v.total} (${Math.round((v.ok / v.total) * 100)}%)</span>
       </div>
     `).join('');
 
@@ -1231,12 +1423,12 @@
         <div class="explain-box">
           <div class="row-between" style="margin-bottom:4px;">
             <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
-            <span class="badge ${ok ? 'badge-pine' : 'badge-crimson'}">${ok ? '答對' : '答錯'}</span>
+            <span class="badge ${ok ? 'badge-matcha' : 'badge-shu'}">${ok ? '正確' : '錯誤'}</span>
           </div>
-          <div style="color:var(--text); margin-bottom:6px;">${escapeHtml(q.question)}</div>
+          <div style="color:var(--text); margin-bottom:6px;">${formatStemHtml(q.question)}</div>
           <div style="font-size:12.5px; margin-bottom:4px;">
             正解：<strong>(${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</strong>
-            ${!ok ? ` ｜ 你的選擇：${chosen !== undefined ? `(${letters[chosen]}) ${escapeHtml(q.options[chosen])}` : '未作答'}` : ''}
+            ${!ok ? ` ｜ 你的作答：${chosen !== undefined ? `(${letters[chosen]}) ${escapeHtml(q.options[chosen])}` : '未作答'}` : ''}
           </div>
           <div>${escapeHtml(q.explanation || '')}</div>
         </div>
@@ -1249,7 +1441,7 @@
   // ==================== RECORDS & LEADERBOARD ====================
   async function refreshRecordsTab() {
     if (!state.user) return;
-    $('historySyncBadge').textContent = window.ArenaCloud.isConnected() ? 'Firebase 雲端同步' : '本機離線紀錄';
+    $('historySyncBadge').textContent = window.ArenaCloud.isConnected() ? '雲端同步' : '本機紀錄';
     const history = await window.ArenaCloud.fetchHistory(state.user.uid);
     const total = history.length;
     const wins = history.filter((h) => h.outcome === 'win').length;
@@ -1261,21 +1453,21 @@
 
     const histEl = $('battleHistoryList');
     if (!history.length) {
-      histEl.innerHTML = `<p class="body-muted">尚無對戰紀錄，快去「對戰」打一場吧！</p>`;
+      histEl.innerHTML = `<p class="body-muted">尚無對戰紀錄。</p>`;
     } else {
       histEl.innerHTML = history.slice(0, 25).map((h) => {
         const dt = new Date(h.timestamp || Date.now());
         const timeStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-        const badgeCls = h.outcome === 'win' ? 'badge-pine' : (h.outcome === 'lose' ? 'badge-crimson' : 'badge-accent');
+        const badgeCls = h.outcome === 'win' ? 'badge-matcha' : (h.outcome === 'lose' ? 'badge-shu' : 'badge-accent');
         const badgeTxt = h.outcome === 'win' ? '勝' : (h.outcome === 'lose' ? '敗' : '平');
         return `
           <div class="list-item">
             <div class="stack-xs" style="gap:2px;">
               <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(h.oppName || '對手')}</strong></div>
-              <div class="body-muted" style="font-size:12px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count}題/${h.timeLimit}秒 · ${timeStr}</div>
+              <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${h.timeLimit} 秒 · ${timeStr}</div>
             </div>
             <div style="text-align:right;">
-              <strong style="font-size:16px; color:var(--accent-text);">${h.myScore}</strong>
+              <strong style="font-family:var(--font-serif); font-size:17px; color:var(--accent-text);">${h.myScore}</strong>
               <span class="body-muted"> : ${h.oppScore}</span>
               <div class="body-muted" style="font-size:11px;">正確率 ${h.myAcc || 0}%</div>
             </div>
@@ -1287,7 +1479,7 @@
     const lb = await window.ArenaCloud.fetchLeaderboard();
     const lbEl = $('leaderboardList');
     if (!lb.length) {
-      lbEl.innerHTML = `<p class="body-muted">排行榜尚無紀錄，打完第一場對戰即可上榜！</p>`;
+      lbEl.innerHTML = `<p class="body-muted">排行榜尚無紀錄。</p>`;
     } else {
       lbEl.innerHTML = lb.map((u, i) => {
         const rankCls = i === 0 ? 'top1' : (i === 1 ? 'top2' : (i === 2 ? 'top3' : ''));
@@ -1297,12 +1489,13 @@
           <div class="list-item" style="${isMe ? 'border-color:var(--accent); background:var(--accent-soft);' : ''}">
             <div class="row-wrap" style="gap:10px;">
               <div class="rank-num ${rankCls}">${i + 1}</div>
+              <span class="hanko-seal sm ${isMe ? '' : 'indigo'}">${escapeHtml(u.seal || '學')}</span>
               <div>
-                <strong>${escapeHtml(u.avatar || '🎓')} ${escapeHtml(u.name || '玩家')}${isMe ? ' (你)' : ''}</strong>
+                <strong>${escapeHtml(u.name || '玩家')}${isMe ? '（你）' : ''}</strong>
                 <div class="body-muted" style="font-size:11.5px;">${u.matches || 0} 場 · 勝率 ${wr}% · 最高 ${u.bestScore || 0}</div>
               </div>
             </div>
-            <strong style="font-size:16px; color:var(--accent-text);">${u.totalPoints || 0} pts</strong>
+            <strong style="font-family:var(--font-serif); font-size:16px; color:var(--accent-text);">${u.totalPoints || 0}</strong>
           </div>
         `;
       }).join('');

@@ -1,4 +1,4 @@
-// Firebase Realtime Database Service for NTU English Arena (No-Google PWA Auth + Live 1v1 PvP + History + Leaderboard)
+// Firebase Realtime Database Service — Unique 6-Char Code Auth, Friends, Live Invites & 1v1 PvP
 (function () {
   const FIREBASE_CONFIG = {
     apiKey: "AIzaSyAjE1DgVGsITrLQDFxU-VaQ0UMdwMPUlbM",
@@ -24,7 +24,7 @@
         const dot = document.getElementById('cloudStatusDot');
         if (dot) {
           dot.classList.toggle('offline', !connected);
-          dot.title = connected ? '雲端已連線（可即時對戰與同步）' : '離線模式（資料暫存本機）';
+          dot.title = connected ? '雲端已連線' : '離線模式';
         }
       });
     }
@@ -32,25 +32,31 @@
     console.warn('Firebase init fallback to local mode:', err);
   }
 
-  function hashUid(nickname, pin) {
-    const raw = (nickname.trim().toLowerCase() + '::' + String(pin).trim());
-    let h1 = 0x811c9dc5;
-    let h2 = 0x01000193;
-    for (let i = 0; i < raw.length; i++) {
-      const c = raw.charCodeAt(i);
-      h1 ^= c;
-      h1 = Math.imul(h1, 0x01000193);
-      h2 ^= (c + i);
-      h2 = Math.imul(h2, 0x85ebca6b);
+  // Unambiguous uppercase alphanumeric charset (excludes O/0, I/1/L)
+  const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+  function randomCode(len = 6) {
+    let out = '';
+    const arr = new Uint32Array(len);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(arr);
+      for (let i = 0; i < len; i++) out += CODE_CHARS[arr[i] % CODE_CHARS.length];
+    } else {
+      for (let i = 0; i < len; i++) out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
     }
-    return 'u_' + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
+    return out;
+  }
+
+  function normalizeCode(raw) {
+    return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   }
 
   function generateRoomCode() {
     return String(Math.floor(100000 + Math.random() * 900000));
   }
 
-  const LOCAL_HISTORY_KEY = 'ntu_arena_history_v1';
+  const LOCAL_HISTORY_KEY = 'ntu_arena_history_v2';
+  const LOCAL_FRIENDS_KEY = 'ntu_arena_friends_v2';
 
   function getLocalHistory(uid) {
     try {
@@ -69,23 +75,209 @@
     } catch {}
   }
 
+  function getLocalFriends(uid) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LOCAL_FRIENDS_KEY) || '{}');
+      return Array.isArray(all[uid]) ? all[uid] : [];
+    } catch { return []; }
+  }
+
+  function saveLocalFriends(uid, list) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LOCAL_FRIENDS_KEY) || '{}');
+      all[uid] = list;
+      localStorage.setItem(LOCAL_FRIENDS_KEY, JSON.stringify(all));
+    } catch {}
+  }
+
   window.ArenaCloud = {
     isConnected() { return connected && !!db; },
-    hashUid,
+    normalizeCode,
+
+    // Register a brand-new user with a guaranteed unique 6-char code
+    async registerNewUser(name, seal) {
+      const cleanName = name.trim();
+      const cleanSeal = (seal || cleanName.charAt(0) || '學').slice(0, 1);
+      let code = randomCode(6);
+      let uid = 'u_' + code;
+
+      if (db) {
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const snap = await db.ref('codes/' + code).once('value');
+          if (!snap.exists()) break;
+          code = randomCode(6);
+          uid = 'u_' + code;
+        }
+        const profile = {
+          uid,
+          code,
+          name: cleanName,
+          seal: cleanSeal,
+          createdAt: Date.now(),
+          lastSeen: Date.now(),
+          online: true
+        };
+        await db.ref('codes/' + code).set({ uid, name: cleanName, seal: cleanSeal });
+        await db.ref('users/' + uid).set(profile);
+        return profile;
+      }
+
+      return { uid, code, name: cleanName, seal: cleanSeal, createdAt: Date.now() };
+    },
+
+    // Recover existing account on another device using its 6-char code
+    async loginByCode(rawCode) {
+      const code = normalizeCode(rawCode);
+      if (code.length !== 6) throw new Error('請輸入完整的 6 碼專屬代碼');
+      if (!db) throw new Error('目前處於離線狀態，無法驗證雲端代碼');
+      const codeSnap = await db.ref('codes/' + code).once('value');
+      const entry = codeSnap.val();
+      if (!entry || !entry.uid) throw new Error('查無此 6 碼代碼，請確認後再試');
+      const userSnap = await db.ref('users/' + entry.uid).once('value');
+      const u = userSnap.val() || { uid: entry.uid, code, name: entry.name || '挑戰者', seal: entry.seal || '學' };
+      return {
+        uid: u.uid || entry.uid,
+        code: u.code || code,
+        name: u.name || entry.name || '挑戰者',
+        seal: u.seal || entry.seal || '學'
+      };
+    },
 
     async syncUserProfile(user) {
-      if (!db || !user || !user.uid) return;
+      if (!db || !user || !user.uid || !user.code) return;
       try {
-        await db.ref('users/' + user.uid).update({
+        const userRef = db.ref('users/' + user.uid);
+        await userRef.update({
+          uid: user.uid,
+          code: user.code,
           name: user.name,
-          avatar: user.avatar,
-          lastLogin: Date.now()
+          seal: user.seal,
+          online: true,
+          lastSeen: Date.now()
         });
+        await db.ref('codes/' + user.code).update({
+          uid: user.uid,
+          name: user.name,
+          seal: user.seal
+        });
+        // Mark offline on disconnect
+        userRef.child('online').onDisconnect().set(false);
+        userRef.child('lastSeen').onDisconnect().set(firebase.database.ServerValue.TIMESTAMP);
       } catch (e) { console.warn('syncUserProfile error', e); }
     },
 
+    // ==================== FRIENDS ====================
+    async addFriendByCode(me, rawFriendCode) {
+      const code = normalizeCode(rawFriendCode);
+      if (code.length !== 6) throw new Error('請輸入對方的 6 碼專屬代碼');
+      if (code === me.code) throw new Error('不能加入自己為好友');
+      if (!db) throw new Error('需要網路連線才能加入好友');
+
+      const snap = await db.ref('codes/' + code).once('value');
+      const target = snap.val();
+      if (!target || !target.uid) throw new Error('找不到此代碼對應的玩家');
+
+      const targetUserSnap = await db.ref('users/' + target.uid).once('value');
+      const targetUser = targetUserSnap.val() || target;
+
+      const friendEntryForMe = {
+        uid: target.uid,
+        code,
+        name: targetUser.name || target.name || '玩家',
+        seal: targetUser.seal || target.seal || '友',
+        addedAt: Date.now()
+      };
+      const meEntryForFriend = {
+        uid: me.uid,
+        code: me.code,
+        name: me.name,
+        seal: me.seal,
+        addedAt: Date.now()
+      };
+
+      // Mutual friendship so both players immediately see each other and can battle
+      await db.ref(`friends/${me.uid}/${target.uid}`).set(friendEntryForMe);
+      await db.ref(`friends/${target.uid}/${me.uid}`).set(meEntryForFriend);
+      return friendEntryForMe;
+    },
+
+    async removeFriend(meUid, friendUid) {
+      if (!db) return;
+      await db.ref(`friends/${meUid}/${friendUid}`).remove();
+    },
+
+    watchFriends(uid, onUpdate) {
+      if (!db || !uid) {
+        onUpdate(getLocalFriends(uid));
+        return () => {};
+      }
+      const ref = db.ref('friends/' + uid);
+      const handler = async (snap) => {
+        const val = snap.val() || {};
+        const list = Object.values(val);
+        // Enrich with live online status & latest name
+        const enriched = await Promise.all(list.map(async (f) => {
+          try {
+            const uSnap = await db.ref('users/' + f.uid).once('value');
+            const u = uSnap.val();
+            if (u) {
+              return {
+                ...f,
+                name: u.name || f.name,
+                seal: u.seal || f.seal,
+                online: !!u.online && (Date.now() - (u.lastSeen || 0) < 1000 * 60 * 30),
+                lastSeen: u.lastSeen || 0
+              };
+            }
+          } catch {}
+          return { ...f, online: false };
+        }));
+        enriched.sort((a, b) => Number(b.online) - Number(a.online) || (b.addedAt || 0) - (a.addedAt || 0));
+        saveLocalFriends(uid, enriched);
+        onUpdate(enriched);
+      };
+      ref.on('value', handler);
+      return () => ref.off('value', handler);
+    },
+
+    // ==================== LIVE FRIEND BATTLE INVITES ====================
+    async sendBattleInvite(fromUser, toUid, roomCode, settings) {
+      if (!db) throw new Error('目前無法連線至雲端');
+      const invite = {
+        roomCode,
+        fromUid: fromUser.uid,
+        fromName: fromUser.name,
+        fromSeal: fromUser.seal,
+        settings,
+        createdAt: Date.now()
+      };
+      await db.ref(`invites/${toUid}/${roomCode}`).set(invite);
+    },
+
+    watchInvites(uid, onUpdate) {
+      if (!db || !uid) return () => {};
+      const ref = db.ref('invites/' + uid);
+      const handler = (snap) => {
+        const val = snap.val() || {};
+        const now = Date.now();
+        // Only show invites from the last 10 minutes
+        const fresh = Object.values(val)
+          .filter((inv) => inv && now - (inv.createdAt || 0) < 1000 * 60 * 10)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        onUpdate(fresh);
+      };
+      ref.on('value', handler);
+      return () => ref.off('value', handler);
+    },
+
+    async dismissInvite(uid, roomCode) {
+      if (!db || !uid || !roomCode) return;
+      try { await db.ref(`invites/${uid}/${roomCode}`).remove(); } catch {}
+    },
+
+    // ==================== PVP ROOMS ====================
     async createRoom(user, settings, questionIds) {
-      if (!db) throw new Error('目前無法連線至雲端伺服器，請稍後再試或先使用 AI 對戰。');
+      if (!db) throw new Error('目前無法連線至雲端伺服器，請先使用模擬對手模式。');
       const code = generateRoomCode();
       const roomData = {
         code,
@@ -96,7 +288,7 @@
         host: {
           uid: user.uid,
           name: user.name,
-          avatar: user.avatar,
+          seal: user.seal,
           score: 0,
           progress: 0,
           correct: 0,
@@ -115,19 +307,15 @@
       if (!/^\d{6}$/.test(cleanCode)) throw new Error('請輸入正確的 6 位數字房號');
       const snap = await db.ref('rooms/' + cleanCode).once('value');
       const room = snap.val();
-      if (!room) throw new Error('找不到此房間，請確認房號是否正確');
-      if (room.host && room.host.uid === user.uid) {
-        return { role: 'host', room };
-      }
-      if (room.guest && room.guest.uid === user.uid) {
-        return { role: 'guest', room };
-      }
+      if (!room) throw new Error('找不到此房間，可能已關閉');
+      if (room.host && room.host.uid === user.uid) return { role: 'host', room };
+      if (room.guest && room.guest.uid === user.uid) return { role: 'guest', room };
       if (room.status !== 'waiting') throw new Error('此房間已經開始對戰或已結束');
       if (room.guest) throw new Error('此房間人數已滿');
       await db.ref('rooms/' + cleanCode + '/guest').set({
         uid: user.uid,
         name: user.name,
-        avatar: user.avatar,
+        seal: user.seal,
         score: 0,
         progress: 0,
         correct: 0,
@@ -156,35 +344,31 @@
 
     async updatePlayerProgress(code, role, patch) {
       if (!db || !code) return;
-      try {
-        await db.ref('rooms/' + code + '/' + role).update(patch);
-      } catch (e) { console.warn('updatePlayerProgress error', e); }
+      try { await db.ref('rooms/' + code + '/' + role).update(patch); } catch {}
     },
 
     async leaveRoom(code, role) {
       if (!db || !code) return;
       try {
-        if (role === 'host') {
-          await db.ref('rooms/' + code + '/status').set('closed');
-        } else if (role === 'guest') {
-          await db.ref('rooms/' + code + '/guest').remove();
-        }
+        if (role === 'host') await db.ref('rooms/' + code + '/status').set('closed');
+        else if (role === 'guest') await db.ref('rooms/' + code + '/guest').remove();
       } catch {}
     },
 
+    // ==================== HISTORY & LEADERBOARD ====================
     async recordMatch(user, record) {
       saveLocalHistory(user.uid, record);
       if (!db || !user || !user.uid) return;
       try {
         await db.ref('matches/' + user.uid).push(record);
-        // Update leaderboard aggregate
         const lbRef = db.ref('leaderboard/' + user.uid);
         const snap = await lbRef.once('value');
         const cur = snap.val() || { totalPoints: 0, wins: 0, matches: 0, bestScore: 0 };
         await lbRef.set({
           uid: user.uid,
+          code: user.code,
           name: user.name,
-          avatar: user.avatar,
+          seal: user.seal,
           totalPoints: (cur.totalPoints || 0) + (record.myScore || 0),
           wins: (cur.wins || 0) + (record.outcome === 'win' ? 1 : 0),
           matches: (cur.matches || 0) + 1,
@@ -201,8 +385,7 @@
         const snap = await db.ref('matches/' + uid).limitToLast(50).once('value');
         const val = snap.val();
         if (!val) return local;
-        const cloud = Object.values(val).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        return cloud;
+        return Object.values(val).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
       } catch {
         return local;
       }
