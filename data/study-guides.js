@@ -2,8 +2,8 @@
 window.NTU_STUDY_GUIDES = {
   examAnalysis: {
     overview: [
-      { label: "涵蓋年份", value: "111–115 年", note: "共 9 份完整台大英文 A/B 卷" },
-      { label: "總題數", value: "450 題", note: "每卷皆為 50 題單選，無倒扣" },
+      { label: "涵蓋年份", value: "108–115 年", note: "共 16 份完整台大英文 A/B 卷" },
+      { label: "總題數", value: "800 題", note: "每卷皆為 50 題單選，無倒扣" },
       { label: "核心難度", value: "C1 – C2", note: "約 TOEFL 100+ / GRE 核心詞頻" }
     ],
     trends: [

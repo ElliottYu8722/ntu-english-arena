@@ -461,6 +461,25 @@ button, a, input, select, textarea {
   grid-template-columns: repeat(2, 1fr);
 }
 
+.seg-group-4 {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.seg-group-4 .seg-btn {
+  padding: 9px 4px;
+  font-size: 12px;
+}
+
+.blank-focus {
+  background: var(--shu-soft);
+  color: var(--shu);
+  border-bottom: 1.5px solid var(--shu);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+
 .seg-btn {
   display: flex;
   flex-direction: column;

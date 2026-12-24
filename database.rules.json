@@ -12,6 +12,12 @@
         ".write": true
       }
     },
+    "backups": {
+      "$backupCode": {
+        ".read": true,
+        ".write": true
+      }
+    },
     "friends": {
       "$uid": {
         ".read": true,
@@ -31,6 +37,12 @@
       }
     },
     "matches": {
+      "$uid": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "quizHistory": {
       "$uid": {
         ".read": true,
         ".write": true

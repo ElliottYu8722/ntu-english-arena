@@ -1,4 +1,6 @@
-// NTU English Arena — Minimalist Japanese Edition (Unique 6-Char Code, Friends, Live Invites, Zero Emojis)
+// NTU English Arena — Minimalist Japanese Edition
+// Features: 108-115 NTU A/B (16 exams), Passage-Grouped Quizzes, Mistake Notebook,
+// Quiz History + Battle History Review/Delete, Separated 6-Char Friend Code & 8-Char Private Backup Code
 (function () {
   const STORAGE_KEYS = {
     theme: 'ntu_arena_theme',
@@ -69,6 +71,7 @@
     vocabLevel: 'all',
     vocabCat: 'all',
     vocabMask: false,
+    mistakeCat: 'all',
 
     // Quiz state
     quizFeedbackMode: 'instant',
@@ -77,7 +80,12 @@
     quizAnswers: {},
     quizStartTime: 0,
     quizTimerId: null,
-    quizExamCode: null
+    quizExamCode: null,
+    quizTitle: '',
+
+    // Records cache
+    cachedHistory: [],
+    cachedQuizHistory: []
   };
 
   function loadJson(key, fallback) {
@@ -85,6 +93,20 @@
   }
   function saveJson(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  function saveMistakes() {
+    const arr = Array.from(state.mistakes);
+    saveJson(STORAGE_KEYS.mistakes, arr);
+    if (state.user && state.user.uid) {
+      window.ArenaCloud?.syncMistakes(state.user.uid, arr);
+    }
+    updateMistakeCountBadge();
+  }
+
+  function updateMistakeCountBadge() {
+    const el = $('mistakeCountLabel');
+    if (el) el.textContent = `${state.mistakes.size} 題`;
   }
 
   function $(id) { return document.getElementById(id); }
@@ -109,6 +131,18 @@
 
   function formatStemHtml(str) {
     return escapeHtml(str).replace(/\*\*(.+?)\*\*/g, '<mark class="stem-highlight">$1</mark>');
+  }
+
+  function formatPassageHtml(passage, currentNum) {
+    const raw = `${passage.title ? passage.title + '\n\n' : ''}${passage.text || ''}`;
+    let html = escapeHtml(raw);
+    if (currentNum) {
+      const n = String(currentNum);
+      // Highlight (23), [23], _23_, __23__
+      const re = new RegExp(`(\\(\\s*${n}\\s*\\)|\\[\\s*${n}\\s*\\]|_+\\s*${n}\\s*_+)`, 'g');
+      html = html.replace(re, '<span class="blank-focus">$1</span>');
+    }
+    return html;
   }
 
   function renderReviewOptionsHtml(q, chosenIdx) {
@@ -143,6 +177,20 @@
     return window._questionMap;
   }
 
+  function getPassageQuestionsMap() {
+    if (!window._passageQuestionsMap) {
+      window._passageQuestionsMap = {};
+      getQuestions().forEach((q) => {
+        if (q.passageId) {
+          if (!window._passageQuestionsMap[q.passageId]) window._passageQuestionsMap[q.passageId] = [];
+          window._passageQuestionsMap[q.passageId].push(q);
+        }
+      });
+      Object.values(window._passageQuestionsMap).forEach((arr) => arr.sort((a, b) => a.num - b.num));
+    }
+    return window._passageQuestionsMap;
+  }
+
   function getVocabList() {
     return window.NTU_VOCAB_BANK || [];
   }
@@ -165,6 +213,66 @@
     } else {
       showToast(`代碼：${text}`);
     }
+  }
+
+  function formatBackupDisplay(code) {
+    if (!code || code.length !== 8) return code || '--------';
+    return `${code.slice(0, 4)}-${code.slice(4)}`;
+  }
+
+  // ==================== PASSAGE-GROUP ATOMIC SELECTION ====================
+  // Ensures Cloze & Reading passages are ALWAYS kept together as whole contiguous groups in order!
+  function buildGroupedSelection(pool, targetCount, strictLimit = false) {
+    const pMap = getPassageQuestionsMap();
+    const seenPassages = new Set();
+    const units = [];
+
+    pool.forEach((q) => {
+      if (q.passageId) {
+        if (seenPassages.has(q.passageId)) return;
+        seenPassages.add(q.passageId);
+        // Pull the FULL passage group in ascending question order so no surrounding questions are missed
+        const fullGroup = pMap[q.passageId] || [q];
+        units.push(fullGroup);
+      } else {
+        units.push([q]);
+      }
+    });
+
+    const shuffledUnits = shuffle(units);
+    const selected = [];
+    for (const unit of shuffledUnits) {
+      if (strictLimit) {
+        // For battles with fixed count: prefer units that fit, or if empty take the unit
+        if (selected.length >= targetCount) break;
+        if (selected.length > 0 && selected.length + unit.length > targetCount) {
+          // Try to find a smaller unit first; skip this oversized one unless we still need more
+          continue;
+        }
+        selected.push(...unit);
+      } else {
+        // For quizzes: always include complete passage groups; stop once we reach/exceed targetCount
+        if (selected.length >= targetCount) break;
+        selected.push(...unit);
+      }
+    }
+
+    // Fallback for strictLimit if skipping oversized units left us short (e.g. 5-question battle on 6-question passages)
+    if (strictLimit && selected.length < targetCount) {
+      const pickedIds = new Set(selected.map((q) => q.id));
+      for (const unit of shuffledUnits) {
+        if (selected.length >= targetCount) break;
+        const fresh = unit.filter((q) => !pickedIds.has(q.id));
+        if (!fresh.length) continue;
+        for (const q of fresh) {
+          if (selected.length >= targetCount) break;
+          selected.push(q);
+          pickedIds.add(q.id);
+        }
+      }
+    }
+
+    return selected;
   }
 
   // ==================== THEME ====================
@@ -200,9 +308,10 @@
     window.speechSynthesis.speak(u);
   }
 
-  // ==================== AUTH (UNIQUE 6-CHAR CODE) & PERSONAL SETTINGS ====================
+  // ==================== AUTH (6-CHAR FRIEND CODE + 8-CHAR PRIVATE BACKUP CODE) ====================
   let onboardingSeal = '學';
   let settingsSeal = '學';
+  let backupCodeVisible = false;
 
   function openLoginModal() {
     $('loginModal').classList.remove('hidden');
@@ -215,6 +324,9 @@
   function openSettingsModal() {
     if (!state.user) { openLoginModal(); return; }
     $('settingsMyCode').textContent = state.user.code || '------';
+    backupCodeVisible = false;
+    $('settingsBackupCode').textContent = '••••-••••';
+    $('toggleBackupVisibilityBtn').textContent = '顯示';
     $('settingsNickname').value = state.user.name || '';
     settingsSeal = state.user.seal || '學';
     $('settingsSealGrid').querySelectorAll('.seal-opt').forEach((b) => {
@@ -228,12 +340,25 @@
     $('settingsModal').classList.add('hidden');
   }
 
-  function setLoggedInUser(user) {
-    state.user = user;
-    saveJson(STORAGE_KEYS.user, user);
-    $('topUserSeal').textContent = user.seal || '學';
-    $('topUserName').textContent = user.name;
-    window.ArenaCloud?.syncUserProfile(user);
+  async function setLoggedInUser(user) {
+    // Ensure legacy accounts automatically receive a unique 8-char private backupCode
+    const upgraded = await window.ArenaCloud.ensureBackupCode(user);
+    state.user = upgraded;
+    saveJson(STORAGE_KEYS.user, upgraded);
+    $('topUserSeal').textContent = upgraded.seal || '學';
+    $('topUserName').textContent = upgraded.name;
+    window.ArenaCloud?.syncUserProfile(upgraded);
+
+    // Sync cloud mistakes if available
+    const cloudMistakes = Array.isArray(upgraded.mistakes)
+      ? upgraded.mistakes
+      : await window.ArenaCloud.fetchMistakes(upgraded.uid);
+    if (Array.isArray(cloudMistakes) && cloudMistakes.length) {
+      cloudMistakes.forEach((id) => state.mistakes.add(id));
+      saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+    }
+    updateMistakeCountBadge();
+    renderMistakeNotebook();
     bindFriendsAndInvites();
     refreshRecordsTab();
   }
@@ -298,7 +423,7 @@
     const el = $('friendsListContainer');
     if (!el) return;
     if (!state.friends.length) {
-      el.innerHTML = `<p class="body-muted">尚未新增好友。點擊「複製我的代碼」分享給朋友，或輸入對方的 6 碼代碼加入。</p>`;
+      el.innerHTML = `<p class="body-muted">尚未新增好友。點擊「複製好友碼」分享給朋友，或輸入對方的 6 碼好友代碼加入。</p>`;
       return;
     }
     el.innerHTML = state.friends.map((f) => `
@@ -325,14 +450,14 @@
   async function challengeFriend(friendUid, friendName) {
     if (!state.user) { openLoginModal(); return; }
     const cat = $('battleCategorySelect').value;
-    const pool = shuffle(filterQuestions(cat));
-    if (pool.length < state.battleCount) {
-      showToast(`此分類僅有 ${pool.length} 題，不足 ${state.battleCount} 題`);
+    const pool = filterQuestions(cat);
+    const picked = buildGroupedSelection(pool, state.battleCount, true);
+    if (picked.length < Math.min(state.battleCount, 3)) {
+      showToast(`此分類題目不足`);
       return;
     }
-    const picked = pool.slice(0, state.battleCount);
     const settings = {
-      count: state.battleCount,
+      count: picked.length,
       timeLimit: state.battleTime,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
@@ -350,7 +475,6 @@
   }
 
   function initAuth() {
-    // Onboarding mode tabs
     $('authModeTabs').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const mode = b.dataset.amode;
@@ -380,9 +504,9 @@
       try {
         $('createProfileBtn').disabled = true;
         const user = await window.ArenaCloud.registerNewUser(name, onboardingSeal);
-        setLoggedInUser(user);
+        await setLoggedInUser(user);
         closeLoginModal();
-        showToast(`檔案建立完成，專屬代碼：${user.code}`);
+        showToast(`建立完成！請至個人設定備份 8 碼私密備份碼`);
         checkUrlRoomInvite();
       } catch (err) {
         showToast(err.message || '建立失敗，請稍後再試');
@@ -394,34 +518,48 @@
     $('recoverProfileBtn').addEventListener('click', async () => {
       try {
         $('recoverProfileBtn').disabled = true;
-        const user = await window.ArenaCloud.loginByCode($('recoverCodeInput').value);
-        setLoggedInUser(user);
+        const user = await window.ArenaCloud.loginByBackupCode($('recoverCodeInput').value);
+        await setLoggedInUser(user);
         closeLoginModal();
         showToast(`歡迎回來，${user.name}`);
         checkUrlRoomInvite();
       } catch (err) {
-        showToast(err.message || '代碼驗證失敗');
+        showToast(err.message || '8 碼備份碼驗證失敗');
       } finally {
         $('recoverProfileBtn').disabled = false;
       }
     });
 
-    // Personal Settings modal actions
     $('userProfileBtn').addEventListener('click', openSettingsModal);
     $('openSettingsFromRecordsBtn').addEventListener('click', openSettingsModal);
     $('closeSettingsBtn').addEventListener('click', closeSettingsModal);
+
     $('settingsCopyCodeBtn').addEventListener('click', () => {
-      if (state.user?.code) copyText(state.user.code, `已複製專屬代碼：${state.user.code}`);
+      if (state.user?.code) copyText(state.user.code, `已複製 6 碼好友代碼：${state.user.code}`);
     });
     $('copyMyCodeQuickBtn').addEventListener('click', () => {
-      if (state.user?.code) copyText(state.user.code, `已複製我的專屬代碼：${state.user.code}`);
+      if (state.user?.code) copyText(state.user.code, `已複製 6 碼好友代碼：${state.user.code}`);
     });
 
-    $('saveSettingsBtn').addEventListener('click', () => {
+    $('toggleBackupVisibilityBtn').addEventListener('click', () => {
+      backupCodeVisible = !backupCodeVisible;
+      $('settingsBackupCode').textContent = backupCodeVisible
+        ? formatBackupDisplay(state.user?.backupCode)
+        : '••••-••••';
+      $('toggleBackupVisibilityBtn').textContent = backupCodeVisible ? '隱藏' : '顯示';
+    });
+
+    $('settingsCopyBackupBtn').addEventListener('click', () => {
+      if (state.user?.backupCode) {
+        copyText(state.user.backupCode, '已複製 8 碼私密備份碼（請妥善保存勿外流）');
+      }
+    });
+
+    $('saveSettingsBtn').addEventListener('click', async () => {
       const newName = $('settingsNickname').value.trim();
       if (!newName) { showToast('暱稱不可為空'); return; }
       const updated = { ...state.user, name: newName, seal: settingsSeal };
-      setLoggedInUser(updated);
+      await setLoggedInUser(updated);
       closeSettingsModal();
       showToast('已更新個人資料');
     });
@@ -429,18 +567,17 @@
     $('switchCodeBtn').addEventListener('click', async () => {
       try {
         $('switchCodeBtn').disabled = true;
-        const user = await window.ArenaCloud.loginByCode($('switchCodeInput').value);
-        setLoggedInUser(user);
+        const user = await window.ArenaCloud.loginByBackupCode($('switchCodeInput').value);
+        await setLoggedInUser(user);
         closeSettingsModal();
         showToast(`已切換帳號：${user.name}`);
       } catch (err) {
-        showToast(err.message || '找不到此代碼');
+        showToast(err.message || '查無此 8 碼私密備份碼');
       } finally {
         $('switchCodeBtn').disabled = false;
       }
     });
 
-    // Add friend action
     $('addFriendBtn').addEventListener('click', async () => {
       if (!state.user) { openLoginModal(); return; }
       const raw = $('addFriendCodeInput').value;
@@ -458,8 +595,7 @@
 
     const savedUser = loadJson(STORAGE_KEYS.user, null);
     if (savedUser && savedUser.uid && savedUser.code && savedUser.name) {
-      setLoggedInUser(savedUser);
-      setTimeout(checkUrlRoomInvite, 400);
+      setLoggedInUser(savedUser).then(() => setTimeout(checkUrlRoomInvite, 400));
     } else {
       openLoginModal();
     }
@@ -483,6 +619,7 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (tab === 'records') refreshRecordsTab();
     if (tab === 'quiz') renderExamPaperGrid();
+    if (tab === 'study') renderMistakeNotebook();
   }
 
   function initNav() {
@@ -520,6 +657,19 @@
     return CAT_LABELS[catVal] || catVal;
   }
 
+  function populateDynamicExamOptions() {
+    const sel = $('battleCategorySelect');
+    const exams = window.NTU_EXAM_BANK?.exams || [];
+    if (!sel || !exams.length) return;
+    // Append all exam papers dynamically
+    exams.forEach((ex) => {
+      const opt = document.createElement('option');
+      opt.value = 'exam:' + ex.code;
+      opt.textContent = ex.label;
+      sel.appendChild(opt);
+    });
+  }
+
   // ==================== BATTLE ENGINE ====================
   function showBattleScreen(screen) {
     ['battle-setup', 'battle-lobby', 'battle-arena', 'battle-result'].forEach((id) => {
@@ -528,6 +678,8 @@
   }
 
   function initBattleSetup() {
+    populateDynamicExamOptions();
+
     $('battleModeGroup').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.battleMode = b.dataset.bmode;
@@ -597,7 +749,7 @@
       state.battleAnswers.forEach((a) => {
         if (!a.isCorrect) { state.mistakes.add(a.q.id); added++; }
       });
-      saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+      saveMistakes();
       showToast(added > 0 ? `已將 ${added} 題錯題收入錯題本` : '本場全對，無錯題可收錄');
     });
   }
@@ -613,14 +765,11 @@
   async function createPvpRoom() {
     if (!state.user) { openLoginModal(); return; }
     const cat = $('battleCategorySelect').value;
-    const pool = shuffle(filterQuestions(cat));
-    if (pool.length < state.battleCount) {
-      showToast(`此分類僅有 ${pool.length} 題，不足 ${state.battleCount} 題`);
-      return;
-    }
-    const picked = pool.slice(0, state.battleCount);
+    const pool = filterQuestions(cat);
+    const picked = buildGroupedSelection(pool, state.battleCount, true);
+    if (!picked.length) { showToast('此分類暫無題目'); return; }
     const settings = {
-      count: state.battleCount,
+      count: picked.length,
       timeLimit: state.battleTime,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
@@ -734,12 +883,9 @@
     if (!state.user) { openLoginModal(); return; }
     cleanupRoomWatch();
     const cat = $('battleCategorySelect').value;
-    const pool = shuffle(filterQuestions(cat));
-    if (pool.length < state.battleCount) {
-      showToast(`此分類僅有 ${pool.length} 題，不足 ${state.battleCount} 題`);
-      return;
-    }
-    const picked = pool.slice(0, state.battleCount);
+    const pool = filterQuestions(cat);
+    const picked = buildGroupedSelection(pool, state.battleCount, true);
+    if (!picked.length) { showToast('此分類暫無題目'); return; }
     const aiProfiles = {
       easy: { name: '模擬對手 B2', seal: '穩', acc: 0.62 },
       medium: { name: '模擬對手 C1', seal: '研', acc: 0.78 },
@@ -758,7 +904,7 @@
       finished: false
     };
     startBattleSession(picked, {
-      count: state.battleCount,
+      count: picked.length,
       timeLimit: state.battleTime,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
@@ -808,9 +954,10 @@
     const pBox = $('battlePassageBox');
     const passage = q.passageId ? getPassageMap()[q.passageId] : null;
     if (passage) {
-      pBox.textContent = `${passage.title ? passage.title + '\n\n' : ''}${passage.text}`;
+      pBox.innerHTML = formatPassageHtml(passage, q.num);
       pBox.classList.remove('hidden');
-      pBox.scrollTop = 0;
+      const focusEl = pBox.querySelector('.blank-focus');
+      if (focusEl) focusEl.scrollIntoView({ block: 'nearest' });
     } else {
       pBox.classList.add('hidden');
     }
@@ -889,7 +1036,7 @@
     } else {
       state.battleCombo = 0;
       state.mistakes.add(q.id);
-      saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+      saveMistakes();
     }
 
     state.battleAnswers.push({ q, chosen: choiceIdx, isCorrect });
@@ -1004,7 +1151,7 @@
     $('battleReviewList').innerHTML = state.battleAnswers.map((item, idx) => `
       <div class="explain-box">
         <div class="row-between" style="margin-bottom:4px;">
-          <strong>#${idx + 1} · ${escapeHtml(item.q.examLabel || item.q.exam)}</strong>
+          <strong>#${idx + 1} · ${escapeHtml(item.q.examLabel || item.q.exam)} Q${item.q.num}</strong>
           <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : (item.chosen < 0 ? '未作答' : '錯誤')}</span>
         </div>
         <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(item.q.question)}</div>
@@ -1015,7 +1162,7 @@
     `).join('');
   }
 
-  // ==================== STUDY TAB ====================
+  // ==================== STUDY TAB (單字 / 錯題本 / 文法 / 分析) ====================
   function initStudyTab() {
     $('accentLabel').textContent = state.accent === 'en-GB' ? 'UK' : 'US';
     $('accentToggleBtn').addEventListener('click', () => {
@@ -1029,9 +1176,10 @@
       b.addEventListener('click', () => {
         const target = b.dataset.stab;
         $('studySubTabs').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-        ['vocab', 'grammar', 'analysis'].forEach((k) => {
+        ['vocab', 'mistakes', 'grammar', 'analysis'].forEach((k) => {
           $('study-' + k).classList.toggle('hidden', k !== target);
         });
+        if (target === 'mistakes') renderMistakeNotebook();
       });
     });
 
@@ -1062,10 +1210,79 @@
       renderVocabList();
     });
 
-    $('vocabCountLabel').textContent = `${getVocabList().length} 核心詞`;
+    // Mistake notebook filters & drill
+    $('mistakeCatChips').querySelectorAll('.chip').forEach((c) => {
+      c.addEventListener('click', () => {
+        state.mistakeCat = c.dataset.mcat;
+        $('mistakeCatChips').querySelectorAll('.chip').forEach((x) => x.classList.toggle('active', x === c));
+        renderMistakeNotebook();
+      });
+    });
+
+    $('drillMistakesBtn').addEventListener('click', () => {
+      let pool = getQuestions().filter((q) => state.mistakes.has(q.id));
+      if (state.mistakeCat !== 'all') pool = pool.filter((q) => q.category === state.mistakeCat);
+      if (!pool.length) { showToast('目前此分類沒有錯題'); return; }
+      const grouped = buildGroupedSelection(pool, 999, false);
+      switchTab('quiz');
+      startQuizSession(grouped, null, `錯題本專攻（${state.mistakeCat === 'all' ? '全部' : CAT_LABELS[state.mistakeCat]}）`);
+    });
+
+    $('vocabCountLabel').textContent = `${getVocabList().length} 詞`;
+    updateMistakeCountBadge();
     renderVocabList();
+    renderMistakeNotebook();
     renderGrammarGuides();
     renderExamAnalysis();
+  }
+
+  function renderMistakeNotebook() {
+    updateMistakeCountBadge();
+    const qMap = getQuestionMap();
+    const pMap = getPassageMap();
+    const allMistakes = Array.from(state.mistakes).map((id) => qMap[id]).filter(Boolean);
+    const filtered = state.mistakeCat === 'all'
+      ? allMistakes
+      : allMistakes.filter((q) => q.category === state.mistakeCat);
+
+    $('mistakeSummaryText').textContent = allMistakes.length
+      ? `共收錄 ${allMistakes.length} 題待複習錯題（顯示 ${filtered.length} 題）`
+      : '目前錯題本為空。對戰或測驗中答錯的題目會自動收錄於此。';
+
+    const el = $('mistakeListContainer');
+    if (!filtered.length) {
+      el.innerHTML = `<div class="surface-card"><p class="body-muted">${allMistakes.length ? '此分類目前沒有錯題。' : '尚無錯題，繼續保持！'}</p></div>`;
+      return;
+    }
+
+    el.innerHTML = filtered.map((q) => {
+      const passage = q.passageId ? pMap[q.passageId] : null;
+      return `
+        <div class="surface-card stack-xs">
+          <div class="row-between">
+            <div class="row-wrap" style="gap:6px;">
+              <span class="badge badge-accent">${escapeHtml(q.examLabel || q.exam)} Q${q.num}</span>
+              <span class="badge">${CAT_LABELS[q.category] || q.category}</span>
+            </div>
+            <button class="btn btn-secondary btn-sm remove-mistake-btn" data-qid="${escapeHtml(q.id)}" type="button" style="color:var(--matcha); border-color:var(--matcha-border);">已搞懂・移出</button>
+          </div>
+          ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${formatPassageHtml(passage, q.num)}</div></details>` : ''}
+          <div style="color:var(--text); font-weight:500;">${formatStemHtml(q.question)}</div>
+          ${q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : ''}
+          ${renderReviewOptionsHtml(q, -1)}
+          <div class="explain-box">${escapeHtml(q.explanation || '')}</div>
+        </div>
+      `;
+    }).join('');
+
+    el.querySelectorAll('.remove-mistake-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mistakes.delete(btn.dataset.qid);
+        saveMistakes();
+        renderMistakeNotebook();
+        showToast('已從錯題本移出');
+      });
+    });
   }
 
   function renderVocabList() {
@@ -1213,7 +1430,7 @@
     `;
   }
 
-  // ==================== QUIZ TAB ====================
+  // ==================== QUIZ TAB (PASSAGE-GROUPED + AUTO QUIZ HISTORY) ====================
   function showQuizScreen(screen) {
     ['quiz-setup', 'quiz-runner', 'quiz-result'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== screen);
@@ -1232,12 +1449,15 @@
       const cat = $('quizCatSelect').value;
       const diff = $('quizDiffSelect').value;
       const cnt = Number($('quizCountSelect').value);
-      const pool = shuffle(filterQuestions(cat, diff));
+      const pool = filterQuestions(cat, diff);
       if (!pool.length) {
         showToast(cat === 'mistakes' ? '錯題本目前為空' : '無符合條件的題目');
         return;
       }
-      startQuizSession(pool.slice(0, Math.min(cnt, pool.length)), null);
+      // Keep passage groups intact (Cloze & Reading whole passages!)
+      const selected = buildGroupedSelection(pool, cnt, false);
+      const title = `主題測驗・${CAT_LABELS[cat] || cat}`;
+      startQuizSession(selected, null, title);
     });
 
     $('exitQuizBtn').addEventListener('click', () => {
@@ -1268,7 +1488,7 @@
         state.mistakes.add(q.id);
         showToast('已收入錯題本');
       }
-      saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+      saveMistakes();
       updateQuizBookmarkBtn();
     });
 
@@ -1276,7 +1496,7 @@
     $('quizRetryWrongBtn').addEventListener('click', () => {
       const wrongQs = state.quizQuestions.filter((q) => state.quizAnswers[q.id] !== q.answer);
       if (!wrongQs.length) { showToast('本回全對，無錯題可重練'); return; }
-      startQuizSession(wrongQs, null);
+      startQuizSession(wrongQs, null, '重練錯題');
     });
 
     renderExamPaperGrid();
@@ -1301,18 +1521,20 @@
     $('examPaperGrid').querySelectorAll('.exam-card').forEach((card) => {
       card.addEventListener('click', () => {
         const code = card.dataset.exam;
+        const ex = exams.find((e) => e.code === code);
         const qs = getQuestions().filter((q) => q.exam === code).sort((a, b) => a.num - b.num);
         if (!qs.length) return;
-        startQuizSession(qs, code);
+        startQuizSession(qs, code, `${ex ? ex.label : code} 模擬考`);
       });
     });
   }
 
-  function startQuizSession(questions, examCode) {
+  function startQuizSession(questions, examCode, title) {
     state.quizQuestions = questions;
     state.quizIndex = 0;
     state.quizAnswers = {};
     state.quizExamCode = examCode;
+    state.quizTitle = title || '自主測驗';
     state.quizStartTime = Date.now();
     showQuizScreen('quiz-runner');
 
@@ -1341,11 +1563,24 @@
     $('quizQTag').textContent = `${q.examLabel || q.exam} · Q${q.num} · ${CAT_LABELS[q.category] || q.category}`;
     updateQuizBookmarkBtn();
 
+    // Passage group indicator badge
+    const groupTag = $('quizGroupTag');
+    if (q.passageId) {
+      const sameGroup = state.quizQuestions.filter((x) => x.passageId === q.passageId);
+      const posInGroup = sameGroup.findIndex((x) => x.id === q.id) + 1;
+      groupTag.textContent = `完整題組 ${posInGroup} / ${sameGroup.length}`;
+      groupTag.classList.remove('hidden');
+    } else {
+      groupTag.classList.add('hidden');
+    }
+
     const pBox = $('quizPassageBox');
     const passage = q.passageId ? getPassageMap()[q.passageId] : null;
     if (passage) {
-      pBox.textContent = `${passage.title ? passage.title + '\n\n' : ''}${passage.text}`;
+      pBox.innerHTML = formatPassageHtml(passage, q.num);
       pBox.classList.remove('hidden');
+      const focusEl = pBox.querySelector('.blank-focus');
+      if (focusEl) focusEl.scrollIntoView({ block: 'nearest' });
     } else {
       pBox.classList.add('hidden');
     }
@@ -1373,7 +1608,7 @@
         state.quizAnswers[q.id] = idx;
         if (idx !== q.answer) {
           state.mistakes.add(q.id);
-          saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+          saveMistakes();
         }
         renderQuizQuestion();
       });
@@ -1399,7 +1634,7 @@
     let correct = 0;
     const catStats = {};
 
-    state.quizQuestions.forEach((q) => {
+    const items = state.quizQuestions.map((q) => {
       const ans = state.quizAnswers[q.id];
       const ok = ans === q.answer;
       if (ok) correct++;
@@ -1407,8 +1642,9 @@
       if (!catStats[q.category]) catStats[q.category] = { ok: 0, total: 0 };
       catStats[q.category].total++;
       if (ok) catStats[q.category].ok++;
+      return { qid: q.id, chosen: ans !== undefined ? ans : -1, isCorrect: ok };
     });
-    saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
+    saveMistakes();
 
     const score = Math.round((correct / total) * 100);
     if (state.quizExamCode) {
@@ -1416,9 +1652,20 @@
       saveJson(STORAGE_KEYS.examBest, state.examBest);
     }
 
-    const sec = Math.floor((Date.now() - state.quizStartTime) / 1000);
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
+    const durationSec = Math.floor((Date.now() - state.quizStartTime) / 1000);
+    const m = String(Math.floor(durationSec / 60)).padStart(2, '0');
+    const s = String(durationSec % 60).padStart(2, '0');
+
+    // Save Quiz History to Firebase + localStorage!
+    window.ArenaCloud.recordQuiz(state.user, {
+      timestamp: Date.now(),
+      title: state.quizTitle || '自主測驗',
+      score,
+      correct,
+      total,
+      durationSec,
+      items
+    });
 
     $('quizScoreBig').textContent = `${score} 分`;
     $('quizScoreSub').textContent = `答對 ${correct} / ${total} 題 · 用時 ${m}:${s}`;
@@ -1450,11 +1697,28 @@
     showQuizScreen('quiz-result');
   }
 
-  // ==================== RECORDS & LEADERBOARD ====================
+  // ==================== RECORDS & LEADERBOARD (BATTLE + QUIZ HISTORY) ====================
+  function initRecordsSubTabs() {
+    $('recordsSubTabs').querySelectorAll('.seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        const target = b.dataset.rtab;
+        $('recordsSubTabs').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        ['battle', 'quiz', 'rank'].forEach((k) => {
+          $('records-' + k).classList.toggle('hidden', k !== target);
+        });
+      });
+    });
+  }
+
   async function refreshRecordsTab() {
     if (!state.user) return;
     $('historySyncBadge').textContent = window.ArenaCloud.isConnected() ? '雲端同步' : '本機紀錄';
-    const history = await window.ArenaCloud.fetchHistory(state.user.uid);
+    const [history, quizHist, lb] = await Promise.all([
+      window.ArenaCloud.fetchHistory(state.user.uid),
+      window.ArenaCloud.fetchQuizHistory(state.user.uid),
+      window.ArenaCloud.fetchLeaderboard()
+    ]);
+
     const total = history.length;
     const wins = history.filter((h) => h.outcome === 'win').length;
     const best = history.reduce((m, h) => Math.max(m, h.myScore || 0), 0);
@@ -1463,6 +1727,7 @@
     $('statWinRate').textContent = total ? `${Math.round((wins / total) * 100)}%` : '0%';
     $('statBestScore').textContent = String(best);
 
+    // 1. Battle History
     const histEl = $('battleHistoryList');
     state.cachedHistory = history;
     if (!history.length) {
@@ -1498,14 +1763,14 @@
       histEl.querySelectorAll('.hist-review-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const rec = state.cachedHistory[Number(btn.dataset.hidx)];
-          if (rec) openHistoryReviewModal(rec);
+          if (rec) openHistoryReviewModal(rec, 'battle');
         });
       });
 
       histEl.querySelectorAll('.hist-delete-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const hid = btn.dataset.hid;
-          if (!hid) { showToast('此筆紀錄缺少識別碼'); return; }
+          if (!hid) return;
           if (!window.confirm('確定要刪除此筆對戰紀錄嗎？')) return;
           await window.ArenaCloud.deleteMatch(state.user.uid, hid);
           showToast('已刪除該筆對戰紀錄');
@@ -1514,7 +1779,55 @@
       });
     }
 
-    const lb = await window.ArenaCloud.fetchLeaderboard();
+    // 2. Quiz History
+    state.cachedQuizHistory = quizHist;
+    $('quizHistoryCountBadge').textContent = `${quizHist.length} 筆`;
+    const qHistEl = $('quizHistoryList');
+    if (!quizHist.length) {
+      qHistEl.innerHTML = `<p class="body-muted">尚無測驗紀錄，完成一次自主測驗或模擬考後即會自動保存。</p>`;
+    } else {
+      qHistEl.innerHTML = quizHist.slice(0, 30).map((qrec, idx) => {
+        const dt = new Date(qrec.timestamp || Date.now());
+        const timeStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+        const mins = Math.floor((qrec.durationSec || 0) / 60);
+        const secs = String((qrec.durationSec || 0) % 60).padStart(2, '0');
+        const scoreCls = qrec.score >= 80 ? 'badge-matcha' : (qrec.score >= 60 ? 'badge-ochre' : 'badge-shu');
+        return `
+          <div class="surface-card stack-xs" style="padding:13px 14px;">
+            <div class="row-between">
+              <div class="stack-xs" style="gap:2px;">
+                <div><span class="badge ${scoreCls}">${qrec.score} 分</span> <strong>${escapeHtml(qrec.title || '自主測驗')}</strong></div>
+                <div class="body-muted" style="font-size:11.5px;">答對 ${qrec.correct} / ${qrec.total} 題 · 用時 ${mins}:${secs} · ${timeStr}</div>
+              </div>
+            </div>
+            <div class="row-between" style="padding-top:6px; border-top:1px solid var(--border); gap:8px;">
+              <button class="btn btn-secondary btn-sm qhist-review-btn" data-qidx="${idx}" type="button" style="flex:1;">回顧題目與詳解</button>
+              <button class="btn btn-secondary btn-sm qhist-delete-btn" data-qid="${escapeHtml(qrec.id || '')}" type="button" style="color:var(--shu); border-color:var(--shu-border);">刪除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      qHistEl.querySelectorAll('.qhist-review-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rec = state.cachedQuizHistory[Number(btn.dataset.qidx)];
+          if (rec) openHistoryReviewModal(rec, 'quiz');
+        });
+      });
+
+      qHistEl.querySelectorAll('.qhist-delete-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const qid = btn.dataset.qid;
+          if (!qid) return;
+          if (!window.confirm('確定要刪除此筆測驗紀錄嗎？')) return;
+          await window.ArenaCloud.deleteQuiz(state.user.uid, qid);
+          showToast('已刪除該筆測驗紀錄');
+          refreshRecordsTab();
+        });
+      });
+    }
+
+    // 3. Leaderboard
     const lbEl = $('leaderboardList');
     if (!lb.length) {
       lbEl.innerHTML = `<p class="body-muted">排行榜尚無紀錄。</p>`;
@@ -1542,23 +1855,37 @@
 
   let activeReviewRecord = null;
 
-  function openHistoryReviewModal(record) {
+  function openHistoryReviewModal(record, kind = 'battle') {
     activeReviewRecord = record;
     const dt = new Date(record.timestamp || Date.now());
     const timeStr = `${dt.getFullYear()}/${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-    const badgeCls = record.outcome === 'win' ? 'badge-matcha' : (record.outcome === 'lose' ? 'badge-shu' : 'badge-accent');
-    const badgeTxt = record.outcome === 'win' ? '勝' : (record.outcome === 'lose' ? '敗' : '平');
 
-    $('historyReviewMeta').innerHTML = `
-      <div>
-        <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(record.oppName || '對手')}</strong></div>
-        <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${record.timeLimit} 秒 · ${timeStr}</div>
-      </div>
-      <div style="text-align:right;">
-        <strong style="font-family:var(--font-serif); font-size:18px; color:var(--accent-text);">${record.myScore} : ${record.oppScore}</strong>
-        <div class="body-muted" style="font-size:11px;">正確率 ${record.myAcc || 0}%</div>
-      </div>
-    `;
+    if (kind === 'quiz') {
+      const mins = Math.floor((record.durationSec || 0) / 60);
+      const secs = String((record.durationSec || 0) % 60).padStart(2, '0');
+      $('historyReviewTitle').textContent = '測驗作答回顧';
+      $('historyReviewMeta').innerHTML = `
+        <div>
+          <strong>${escapeHtml(record.title || '自主測驗')}</strong>
+          <div class="body-muted" style="font-size:11.5px; margin-top:2px;">答對 ${record.correct} / ${record.total} 題 · 用時 ${mins}:${secs} · ${timeStr}</div>
+        </div>
+        <strong style="font-family:var(--font-serif); font-size:20px; color:var(--accent-text);">${record.score} 分</strong>
+      `;
+    } else {
+      const badgeCls = record.outcome === 'win' ? 'badge-matcha' : (record.outcome === 'lose' ? 'badge-shu' : 'badge-accent');
+      const badgeTxt = record.outcome === 'win' ? '勝' : (record.outcome === 'lose' ? '敗' : '平');
+      $('historyReviewTitle').textContent = '對戰題目回顧';
+      $('historyReviewMeta').innerHTML = `
+        <div>
+          <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(record.oppName || '對手')}</strong></div>
+          <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${record.timeLimit} 秒 · ${timeStr}</div>
+        </div>
+        <div style="text-align:right;">
+          <strong style="font-family:var(--font-serif); font-size:18px; color:var(--accent-text);">${record.myScore} : ${record.oppScore}</strong>
+          <div class="body-muted" style="font-size:11px;">正確率 ${record.myAcc || 0}%</div>
+        </div>
+      `;
+    }
 
     const items = Array.isArray(record.items) ? record.items : [];
     const listEl = $('historyReviewList');
@@ -1566,7 +1893,7 @@
 
     if (!items.length) {
       saveBtn.classList.add('hidden');
-      listEl.innerHTML = `<div class="explain-box"><p class="body-muted">此筆為舊版對戰紀錄，尚未保存逐題明細。之後進行的對戰皆會完整記錄每一題與詳解。</p></div>`;
+      listEl.innerHTML = `<div class="explain-box"><p class="body-muted">此筆為舊版紀錄，尚未保存逐題明細。</p></div>`;
     } else {
       saveBtn.classList.remove('hidden');
       const qMap = getQuestionMap();
@@ -1581,7 +1908,7 @@
               <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
               <span class="badge ${it.isCorrect ? 'badge-matcha' : 'badge-shu'}">${it.isCorrect ? '正確' : (it.chosen < 0 ? '未作答' : '錯誤')}</span>
             </div>
-            ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${escapeHtml(passage.text)}</div></details>` : ''}
+            ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${formatPassageHtml(passage, q.num)}</div></details>` : ''}
             <div style="color:var(--text);">${formatStemHtml(q.question)}</div>
             ${q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : ''}
             ${renderReviewOptionsHtml(q, it.chosen)}
@@ -1608,6 +1935,7 @@
     initBattleSetup();
     initStudyTab();
     initQuizTab();
+    initRecordsSubTabs();
     $('refreshLeaderboardBtn').addEventListener('click', refreshRecordsTab);
     $('closeHistoryReviewBtn').addEventListener('click', () => $('historyReviewModal').classList.add('hidden'));
     $('historySaveWrongBtn').addEventListener('click', () => {
@@ -1616,8 +1944,8 @@
       activeReviewRecord.items.forEach((it) => {
         if (!it.isCorrect && it.qid) { state.mistakes.add(it.qid); added++; }
       });
-      saveJson(STORAGE_KEYS.mistakes, Array.from(state.mistakes));
-      showToast(added > 0 ? `已將本場 ${added} 題錯題收入錯題本` : '本場全對，無錯題可收錄');
+      saveMistakes();
+      showToast(added > 0 ? `已將本回 ${added} 題錯題收入錯題本` : '本回全對，無錯題可收錄');
     });
     registerPwa();
   });

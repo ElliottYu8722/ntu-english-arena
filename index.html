@@ -24,7 +24,7 @@
         <div class="brand-seal" aria-hidden="true">英</div>
         <div>
           <h1 class="brand-title">NTU English Arena</h1>
-          <p class="brand-sub">台大英文 111–115 歷屆對戰與研習</p>
+          <p class="brand-sub">台大英文 108–115 歷屆對戰與研習</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -92,18 +92,9 @@
                 <option value="fast_all">綜合速戰（單字與文法，最適合 15–30 秒）</option>
                 <option value="vocab">單字與片語（Vocabulary）</option>
                 <option value="grammar">文法與句構（Grammar &amp; Structure）</option>
-                <option value="cloze">克漏字（Cloze Test）</option>
-                <option value="reading">閱讀測驗（Reading Comprehension）</option>
-                <option value="all">全題庫隨機（111–115 全部 9 份考卷）</option>
-                <option value="exam:115A">115 台大英文 A（商研）</option>
-                <option value="exam:115B">115 台大英文 B（國企）</option>
-                <option value="exam:114B">114 台大英文 B</option>
-                <option value="exam:113A">113 台大英文 A</option>
-                <option value="exam:113B">113 台大英文 B</option>
-                <option value="exam:112A">112 台大英文 A</option>
-                <option value="exam:112B">112 台大英文 B</option>
-                <option value="exam:111A">111 台大英文 A</option>
-                <option value="exam:111B">111 台大英文 B</option>
+                <option value="cloze">克漏字（Cloze Test・完整題組）</option>
+                <option value="reading">閱讀測驗（Reading・完整題組）</option>
+                <option value="all">全題庫隨機（108–115 全部 16 份考卷）</option>
               </select>
             </div>
 
@@ -126,9 +117,9 @@
               <div class="row-between">
                 <div>
                   <h3 class="card-heading" style="margin:0;">好友名冊</h3>
-                  <p class="body-muted">輸入好友的 6 碼專屬代碼即可互加並隨時發起對戰</p>
+                  <p class="body-muted">輸入對方的 6 碼好友代碼即可互加並隨時發起對戰</p>
                 </div>
-                <button id="copyMyCodeQuickBtn" class="btn btn-secondary btn-sm" type="button">複製我的代碼</button>
+                <button id="copyMyCodeQuickBtn" class="btn btn-secondary btn-sm" type="button">複製好友碼</button>
               </div>
               <div class="row-between" style="gap: 8px;">
                 <input id="addFriendCodeInput" class="text-input code-input" type="text" maxlength="6" placeholder="輸入好友 6 碼代碼" />
@@ -253,10 +244,11 @@
             </button>
           </div>
 
-          <div class="seg-group" id="studySubTabs">
+          <div class="seg-group seg-group-4" id="studySubTabs">
             <button class="seg-btn active" data-stab="vocab" type="button">分級單字<small id="vocabCountLabel">載入中</small></button>
-            <button class="seg-btn" data-stab="grammar" type="button">文法公式<small>10 大高頻考點</small></button>
-            <button class="seg-btn" data-stab="analysis" type="button">考題分析<small>9 份試卷趨勢</small></button>
+            <button class="seg-btn" data-stab="mistakes" type="button">錯題本<small id="mistakeCountLabel">0 題</small></button>
+            <button class="seg-btn" data-stab="grammar" type="button">文法公式<small>10 大考點</small></button>
+            <button class="seg-btn" data-stab="analysis" type="button">考題分析<small>16 份試卷</small></button>
           </div>
 
           <!-- Study Sub-View 1: Graded Vocabulary -->
@@ -281,6 +273,26 @@
               </div>
             </div>
             <div id="vocabListContainer" class="stack-sm"></div>
+          </div>
+
+          <div id="study-mistakes" class="stack-md hidden">
+            <div class="surface-card stack-sm">
+              <div class="row-between">
+                <div>
+                  <h3 class="card-heading" style="margin:0;">我的錯題本</h3>
+                  <p class="body-muted" id="mistakeSummaryText">答錯的題目會自動收錄於此，支援跨裝置同步。</p>
+                </div>
+                <button id="drillMistakesBtn" class="btn btn-primary btn-sm" type="button">專攻錯題測驗</button>
+              </div>
+              <div class="scroll-chips" id="mistakeCatChips">
+                <button class="chip active" data-mcat="all" type="button">全部題型</button>
+                <button class="chip" data-mcat="vocab" type="button">單字與片語</button>
+                <button class="chip" data-mcat="grammar" type="button">文法與句構</button>
+                <button class="chip" data-mcat="cloze" type="button">克漏字</button>
+                <button class="chip" data-mcat="reading" type="button">閱讀測驗</button>
+              </div>
+            </div>
+            <div id="mistakeListContainer" class="stack-sm"></div>
           </div>
 
           <div id="study-grammar" class="stack-sm hidden"></div>
@@ -341,8 +353,8 @@
           </div>
 
           <div class="surface-card stack-sm">
-            <h3 class="card-heading" style="margin:0;">歷屆原卷模擬考（9 份）</h3>
-            <p class="body-muted">點選任一年度試卷，進行完整 50 題計時模擬。</p>
+            <h3 class="card-heading" style="margin:0;">歷屆原卷模擬考（16 份）</h3>
+            <p class="body-muted">點選任一年度試卷，進行完整 50 題計時模擬；克漏字與閱讀測驗皆以完整題組出題。</p>
             <div id="examPaperGrid" class="exam-grid"></div>
           </div>
         </div>
@@ -359,7 +371,10 @@
           </div>
           <div class="surface-card stack-md">
             <div class="row-between">
-              <span class="badge" id="quizQTag">115B · 單字</span>
+              <div class="row-wrap" style="gap:6px;">
+                <span class="badge" id="quizQTag">115B · 單字</span>
+                <span class="badge badge-ochre hidden" id="quizGroupTag">題組 1 / 5</span>
+              </div>
               <button id="quizBookmarkBtn" class="icon-chip" type="button">收藏錯題</button>
             </div>
             <div id="quizPassageBox" class="passage-box hidden"></div>
@@ -418,7 +433,13 @@
             </div>
           </div>
 
-          <div class="surface-card stack-sm">
+          <div class="seg-group" id="recordsSubTabs">
+            <button class="seg-btn active" data-rtab="battle" type="button">對戰紀錄</button>
+            <button class="seg-btn" data-rtab="quiz" type="button">測驗紀錄</button>
+            <button class="seg-btn" data-rtab="rank" type="button">雲端排行</button>
+          </div>
+
+          <div id="records-battle" class="surface-card stack-sm">
             <div class="row-between">
               <h3 class="card-heading" style="margin:0;">對戰紀錄</h3>
               <span class="badge" id="historySyncBadge">雲端同步</span>
@@ -428,7 +449,17 @@
             </div>
           </div>
 
-          <div class="surface-card stack-sm">
+          <div id="records-quiz" class="surface-card stack-sm hidden">
+            <div class="row-between">
+              <h3 class="card-heading" style="margin:0;">測驗與模擬考紀錄</h3>
+              <span class="badge" id="quizHistoryCountBadge">0 筆</span>
+            </div>
+            <div id="quizHistoryList" class="stack-sm">
+              <p class="body-muted">尚無測驗紀錄，完成一次自主測驗或模擬考後即會自動保存。</p>
+            </div>
+          </div>
+
+          <div id="records-rank" class="surface-card stack-sm hidden">
             <div class="row-between">
               <h3 class="card-heading" style="margin:0;">雲端積分榜</h3>
               <button id="refreshLeaderboardBtn" class="btn btn-secondary btn-sm" type="button">重新整理</button>
@@ -470,12 +501,12 @@
       <div>
         <div class="eyebrow">PROFILE SETUP · 免綁定帳號</div>
         <h2 id="loginTitle" style="margin:5px 0 6px; font-family:var(--font-serif); font-size:21px;">建立研習檔案</h2>
-        <p class="body-muted">系統將自動配發一組不重複的 6 碼專屬代碼，用於加入好友對戰及跨裝置同步紀錄。</p>
+        <p class="body-muted">系統將自動配發「6 碼公開好友碼」（加好友用）與「8 碼私密備份碼」（跨裝置恢復帳號用），兩者獨立分離更安全。</p>
       </div>
 
       <div class="seg-group seg-group-2" id="authModeTabs">
         <button class="seg-btn active" data-amode="new" type="button">建立新檔案</button>
-        <button class="seg-btn" data-amode="recover" type="button">6 碼代碼登入</button>
+        <button class="seg-btn" data-amode="recover" type="button">8 碼備份碼登入</button>
       </div>
 
       <!-- New Profile Panel -->
@@ -499,16 +530,17 @@
           <label class="field-label" for="loginNickname">玩家暱稱</label>
           <input id="loginNickname" class="text-input" type="text" maxlength="16" placeholder="請輸入暱稱" />
         </div>
-        <button id="createProfileBtn" class="btn btn-primary" type="button">建立並配發專屬 6 碼</button>
+        <button id="createProfileBtn" class="btn btn-primary" type="button">建立檔案並配發專屬代碼</button>
       </div>
 
-      <!-- Recover by 6-char Code Panel -->
+      <!-- Recover by 8-char Private Backup Code Panel -->
       <div id="authRecoverPanel" class="stack-md hidden">
         <div>
-          <label class="field-label" for="recoverCodeInput">輸入既有的 6 碼專屬代碼</label>
-          <input id="recoverCodeInput" class="text-input code-input" type="text" maxlength="6" placeholder="例如：K7M9P2" />
+          <label class="field-label" for="recoverCodeInput">輸入既有的 8 碼私密備份碼</label>
+          <input id="recoverCodeInput" class="text-input code-input" type="text" maxlength="9" placeholder="例如：R4T8W2N9" />
+          <p class="body-muted" style="margin-top:6px;">備份碼可在原裝置的「個人設定」中查看；6 碼好友代碼僅供加好友，無法用於登入。</p>
         </div>
-        <button id="recoverProfileBtn" class="btn btn-primary" type="button">驗證代碼並登入</button>
+        <button id="recoverProfileBtn" class="btn btn-primary" type="button">驗證 8 碼備份碼並登入</button>
       </div>
     </div>
   </div>
@@ -525,9 +557,18 @@
       </div>
 
       <div class="stack-xs">
-        <label class="field-label">我的 6 碼專屬代碼（加好友與跨裝置登入用）</label>
-        <div id="settingsMyCode" class="code-display">------</div>
-        <button id="settingsCopyCodeBtn" class="btn btn-outline" type="button">複製 6 碼專屬代碼</button>
+        <label class="field-label">6 碼好友代碼（可公開分享給朋友加好友）</label>
+        <div id="settingsMyCode" class="code-display" style="font-size:24px; padding:11px;">------</div>
+        <button id="settingsCopyCodeBtn" class="btn btn-outline" type="button">複製 6 碼好友代碼</button>
+      </div>
+
+      <div class="stack-xs">
+        <div class="row-between">
+          <label class="field-label" style="margin:0;">8 碼私密備份碼（僅供跨裝置登入，請勿外流）</label>
+          <button id="toggleBackupVisibilityBtn" class="btn btn-secondary btn-sm" type="button" style="min-height:28px; padding:2px 9px; font-size:11.5px;">顯示</button>
+        </div>
+        <div id="settingsBackupCode" class="code-display" style="font-size:22px; padding:11px; color:var(--shu); border-color:var(--shu-border);">••••-••••</div>
+        <button id="settingsCopyBackupBtn" class="btn btn-secondary" type="button">複製 8 碼私密備份碼</button>
       </div>
 
       <div class="divider"></div>
@@ -558,9 +599,9 @@
       <div class="divider"></div>
 
       <div class="stack-xs">
-        <label class="field-label">切換其他帳號（輸入 6 碼代碼）</label>
+        <label class="field-label">切換其他帳號（請輸入 8 碼私密備份碼）</label>
         <div class="row-between" style="gap: 8px;">
-          <input id="switchCodeInput" class="text-input code-input" type="text" maxlength="6" placeholder="6 碼代碼" />
+          <input id="switchCodeInput" class="text-input code-input" type="text" maxlength="9" placeholder="8 碼備份碼" />
           <button id="switchCodeBtn" class="btn btn-secondary" style="width: 96px; flex-shrink: 0;" type="button">切換</button>
         </div>
       </div>
