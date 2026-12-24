@@ -814,12 +814,18 @@ button, a, input, select, textarea {
   font-size: 14.5px;
   line-height: 1.5;
   cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
   transition: all 0.14s ease;
 }
 
-.option-btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+@media (hover: hover) and (pointer: fine) {
+  .option-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 
 .option-btn:disabled { cursor: default; }

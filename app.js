@@ -1253,6 +1253,9 @@
   function renderBattleQuestion() {
     clearInterval(state.battleTimerId);
     clearTimeout(state.aiTimerId);
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
     const q = state.battleQuestions[state.battleIndex];
     if (!q) { finishBattle(); return; }
 
@@ -1984,6 +1987,9 @@
   }
 
   function renderQuizQuestion() {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
     const q = state.quizQuestions[state.quizIndex];
     const total = state.quizQuestions.length;
     $('quizProgressLabel').textContent = `${state.quizIndex + 1} / ${total}`;
