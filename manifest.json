@@ -1,0 +1,18 @@
+{
+  "name": "NTU English Arena｜台大英文歷屆對戰與高分特訓",
+  "short_name": "台大英文對戰",
+  "description": "111–115 年台大研究所英文 A/B 卷即時對戰、分級單字學習與模擬測驗 PWA",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F6F2",
+  "theme_color": "#1C3A5E",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

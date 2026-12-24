@@ -1,0 +1,28 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "rooms": {
+      "$roomId": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "matches": {
+      "$uid": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "leaderboard": {
+      ".read": true,
+      "$uid": {
+        ".write": true
+      }
+    }
+  }
+}

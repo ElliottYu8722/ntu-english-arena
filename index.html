@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F7F6F2" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="台大英文對戰" />
+  <title>NTU English Arena｜台大英文歷屆對戰與高分特訓</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== TOPBAR ==================== -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">NTU</div>
+        <div>
+          <h1 class="brand-title">NTU English Arena</h1>
+          <p class="brand-sub">111–115 台大英文 A/B 歷屆對戰與特訓</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="themeToggleBtn" class="icon-chip" type="button" aria-label="切換亮色或暗色模式" title="切換亮暗模式">
+          <svg id="themeIconSun" class="svg-icon hidden" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg id="themeIconMoon" class="svg-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button id="userProfileBtn" class="icon-chip user-pill" type="button" title="帳號與登入設定">
+          <span id="cloudStatusDot" class="status-dot" title="雲端連線狀態"></span>
+          <span id="topUserAvatar">🎓</span>
+          <span id="topUserName">登入</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ==================== TAB 1: BATTLE (對戰專區) ==================== -->
+      <section id="view-battle" class="view active" aria-label="對戰專區">
+        <!-- Battle Setup -->
+        <div id="battle-setup" class="stack-md">
+          <div class="hero-card">
+            <div class="eyebrow">REAL-TIME ARENA · 1V1 PVP &amp; AI</div>
+            <h2>台大英文極速對戰</h2>
+            <p>挑選題數、限時秒數與考題分類，和戰友開房即時 PK，或挑戰 AI 學霸鍛鍊考場反射速度！</p>
+          </div>
+
+          <!-- Mode Switch: PvP vs AI -->
+          <div class="surface-card stack-md">
+            <div>
+              <label class="field-label">對戰模式</label>
+              <div class="seg-group seg-group-2" id="battleModeGroup">
+                <button class="seg-btn active" data-bmode="pvp" type="button">
+                  ⚔️ 真人開房對戰
+                  <small>即時連線 PK 好友</small>
+                </button>
+                <button class="seg-btn" data-bmode="ai" type="button">
+                  🤖 自己對戰 AI
+                  <small>單人高壓計時特訓</small>
+                </button>
+              </div>
+            </div>
+
+            <!-- Question Count -->
+            <div>
+              <label class="field-label">對戰題數</label>
+              <div class="seg-group" id="battleCountGroup">
+                <button class="seg-btn" data-bcount="5" type="button">5 題<small>快閃暖身</small></button>
+                <button class="seg-btn active" data-bcount="10" type="button">10 題<small>標準對決</small></button>
+                <button class="seg-btn" data-bcount="15" type="button">15 題<small>耐力大戰</small></button>
+              </div>
+            </div>
+
+            <!-- Time per Question -->
+            <div>
+              <label class="field-label">每題作答時間</label>
+              <div class="seg-group" id="battleTimeGroup">
+                <button class="seg-btn" data-btime="15" type="button">15 秒<small>極限直覺</small></button>
+                <button class="seg-btn active" data-btime="20" type="button">20 秒<small>標準節奏</small></button>
+                <button class="seg-btn" data-btime="30" type="button">30 秒<small>深度思考</small></button>
+              </div>
+            </div>
+
+            <!-- Category -->
+            <div>
+              <label class="field-label" for="battleCategorySelect">題庫分類（Category）</label>
+              <select id="battleCategorySelect" class="select-input">
+                <option value="fast_all">⚡ 綜合速戰（單字＋文法，最適合 15–30 秒對戰）</option>
+                <option value="vocab">📖 單字與片語（Vocabulary）</option>
+                <option value="grammar">🧩 文法與句構（Grammar &amp; Structure）</option>
+                <option value="cloze">✍️ 克漏字（Cloze Test）</option>
+                <option value="reading">📰 閱讀測驗（Reading Comprehension）</option>
+                <option value="all">🔥 全題庫隨機（全部 9 份考卷）</option>
+                <option value="exam:115A">📄 115 台大英文 A (商研)</option>
+                <option value="exam:115B">📄 115 台大英文 B (國企)</option>
+                <option value="exam:114B">📄 114 台大英文 B</option>
+                <option value="exam:113A">📄 113 台大英文 A</option>
+                <option value="exam:113B">📄 113 台大英文 B</option>
+                <option value="exam:112A">📄 112 台大英文 A</option>
+                <option value="exam:112B">📄 112 台大英文 B</option>
+                <option value="exam:111A">📄 111 台大英文 A</option>
+                <option value="exam:111B">📄 111 台大英文 B</option>
+              </select>
+            </div>
+
+            <!-- PvP Actions -->
+            <div id="pvpActionBox" class="stack-sm">
+              <button id="createRoomBtn" class="btn btn-primary" type="button">建立對戰房間（產生房號）</button>
+              <div class="row-between" style="gap: 8px;">
+                <input id="joinRoomInput" class="text-input" type="text" inputmode="numeric" maxlength="6" placeholder="輸入 6 碼房間代碼" />
+                <button id="joinRoomBtn" class="btn btn-secondary" style="width: 110px; flex-shrink: 0;" type="button">加入房間</button>
+              </div>
+            </div>
+
+            <!-- AI Difficulty & Action -->
+            <div id="aiActionBox" class="stack-sm hidden">
+              <label class="field-label">選擇 AI 對手強度</label>
+              <div class="seg-group" id="aiLevelGroup">
+                <button class="seg-btn" data-ailevel="easy" type="button">B2 穩健派<small>命中率 ~62%</small></button>
+                <button class="seg-btn active" data-ailevel="medium" type="button">C1 上榜生<small>命中率 ~78%</small></button>
+                <button class="seg-btn" data-ailevel="hard" type="button">C2 滿分王<small>命中率 ~90%</small></button>
+              </div>
+              <button id="startAiBattleBtn" class="btn btn-primary" type="button">開始 AI 實戰對決</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PvP Waiting Lobby -->
+        <div id="battle-lobby" class="stack-md hidden">
+          <div class="surface-card stack-md">
+            <div class="row-between">
+              <span class="badge badge-accent">即時對戰大廳</span>
+              <button id="leaveLobbyBtn" class="btn btn-secondary btn-sm" type="button">離開房間</button>
+            </div>
+            <div class="stack-xs" style="text-align:center;">
+              <div class="body-muted">將下方房號或邀請連結傳給朋友即可加入</div>
+              <div id="lobbyRoomCode" class="room-code-display">000000</div>
+            </div>
+            <button id="copyRoomLinkBtn" class="btn btn-outline" type="button">📋 複製對戰邀請連結</button>
+            <div id="lobbySettingsSummary" class="row-wrap" style="justify-content:center;"></div>
+            <div class="stack-sm" id="lobbyPlayersList"></div>
+            <button id="hostStartBattleBtn" class="btn btn-pine hidden" type="button" disabled>等待對手加入中...</button>
+            <p id="guestWaitMsg" class="body-muted hidden" style="text-align:center;">已加入房間，等待房主按下開始對戰…</p>
+          </div>
+        </div>
+
+        <!-- Active Battle Arena -->
+        <div id="battle-arena" class="stack-md hidden">
+          <div class="battle-scoreboard">
+            <div class="player-hud">
+              <div class="player-name" id="hudMyName">我方</div>
+              <div class="player-score" id="hudMyScore">0</div>
+              <div class="player-meta" id="hudMyMeta">Combo 0</div>
+            </div>
+            <div class="vs-pill" id="hudProgress">1 / 10</div>
+            <div class="player-hud right">
+              <div class="player-name" id="hudOppName">對手</div>
+              <div class="player-score" id="hudOppScore">0</div>
+              <div class="player-meta" id="hudOppMeta">等待中</div>
+            </div>
+          </div>
+
+          <div class="timer-wrap">
+            <div class="row-between">
+              <span class="badge badge-accent" id="battleQMeta">115B · 單字</span>
+              <strong id="battleTimerText" style="font-size:14px; font-variant-numeric:tabular-nums;">20s</strong>
+            </div>
+            <div class="timer-bar-track">
+              <div id="battleTimerFill" class="timer-bar-fill" style="width:100%"></div>
+            </div>
+          </div>
+
+          <div class="surface-card stack-md">
+            <div id="battlePassageBox" class="passage-box hidden"></div>
+            <p id="battleQuestionStem" class="question-stem"></p>
+            <div id="battleOptions" class="options-stack"></div>
+            <div id="battleFeedbackBox" class="explain-box hidden"></div>
+          </div>
+        </div>
+
+        <!-- Battle Result -->
+        <div id="battle-result" class="stack-md hidden">
+          <div class="surface-card stack-md" style="text-align:center;">
+            <div id="battleOutcomeBadge" class="badge badge-pine" style="margin:0 auto;">🏆 獲勝</div>
+            <h2 id="battleOutcomeTitle" style="margin:0; font-size:24px;">精彩勝利！</h2>
+            <div class="battle-scoreboard" style="border:none; background:var(--surface-subtle);">
+              <div class="player-hud">
+                <div class="player-name" id="resMyName">我方</div>
+                <div class="player-score" id="resMyScore">0</div>
+                <div class="player-meta" id="resMyAcc">0% 正確率</div>
+              </div>
+              <div class="vs-pill">VS</div>
+              <div class="player-hud right">
+                <div class="player-name" id="resOppName">對手</div>
+                <div class="player-score" id="resOppScore">0</div>
+                <div class="player-meta" id="resOppAcc">0% 正確率</div>
+              </div>
+            </div>
+            <div class="btn-grid-2">
+              <button id="battleAgainBtn" class="btn btn-primary" type="button">再戰一場</button>
+              <button id="battleBackBtn" class="btn btn-secondary" type="button">返回設定</button>
+            </div>
+          </div>
+
+          <div class="surface-card stack-sm">
+            <div class="row-between">
+              <h3 class="card-heading" style="margin:0;">本場逐題詳解</h3>
+              <button id="saveAllWrongBtn" class="btn btn-outline btn-sm" type="button">錯題全收錯題本</button>
+            </div>
+            <div id="battleReviewList" class="stack-sm"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: STUDY (學習專區) ==================== -->
+      <section id="view-study" class="view" aria-label="學習專區">
+        <div class="stack-md">
+          <div class="row-between">
+            <div>
+              <h2 class="section-title">自主學習專區</h2>
+              <p class="body-muted">歷屆分級單字庫、高頻文法公式與命題攻略</p>
+            </div>
+            <button id="accentToggleBtn" class="icon-chip" type="button" title="切換美式/英式發音">
+              🔊 <span id="accentLabel">US</span>
+            </button>
+          </div>
+
+          <!-- Study Sub-Tabs -->
+          <div class="seg-group" id="studySubTabs">
+            <button class="seg-btn active" data-stab="vocab" type="button">📚 分級單字<small id="vocabCountLabel">載入中</small></button>
+            <button class="seg-btn" data-stab="grammar" type="button">🧩 文法公式<small>10 大高頻考點</small></button>
+            <button class="seg-btn" data-stab="analysis" type="button">📊 考題分析<small>9 份試卷攻略</small></button>
+          </div>
+
+          <!-- Study Sub-View 1: Graded Vocabulary -->
+          <div id="study-vocab" class="stack-md">
+            <div class="surface-card stack-sm">
+              <div class="row-between">
+                <span class="field-label" style="margin:0;">單字等級分級</span>
+                <span class="body-muted" id="vocabMasteredStat">已熟記 0 / 0</span>
+              </div>
+              <div class="scroll-chips" id="vocabLevelChips">
+                <button class="chip active" data-vlevel="all" type="button">全部等級</button>
+                <button class="chip" data-vlevel="1" type="button">L1 基礎必拿 (B1–B2)</button>
+                <button class="chip" data-vlevel="2" type="button">L2 台大高頻 (C1)</button>
+                <button class="chip" data-vlevel="3" type="button">L3 高階菁英 (C2/GRE)</button>
+                <button class="chip" data-vlevel="4" type="button">L4 片語與搭配</button>
+                <button class="chip" data-vlevel="saved" type="button">⭐ 生字本</button>
+              </div>
+              <div class="scroll-chips" id="vocabCatChips"></div>
+              <div class="row-between" style="gap:8px;">
+                <input id="vocabSearchInput" class="text-input" type="search" placeholder="搜尋單字、中文或考卷(如 115B)…" />
+                <button id="toggleMaskBtn" class="btn btn-secondary btn-sm" style="height:44px; flex-shrink:0;" type="button">🙈 遮中文</button>
+              </div>
+            </div>
+            <div id="vocabListContainer" class="stack-sm"></div>
+          </div>
+
+          <!-- Study Sub-View 2: Grammar Cheat Sheet -->
+          <div id="study-grammar" class="stack-sm hidden"></div>
+
+          <!-- Study Sub-View 3: Exam Analysis & High-Score SOP -->
+          <div id="study-analysis" class="stack-md hidden"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: QUIZ (測驗專區) ==================== -->
+      <section id="view-quiz" class="view" aria-label="測驗專區">
+        <!-- Quiz Setup -->
+        <div id="quiz-setup" class="stack-md">
+          <div>
+            <h2 class="section-title">自主測驗與模擬考</h2>
+            <p class="body-muted">自由刷題強化弱項，或直接挑戰 111–115 年台大原卷模擬考</p>
+          </div>
+
+          <div class="surface-card stack-md">
+            <h3 class="card-heading" style="margin:0;">🎯 主題分類刷題</h3>
+            <div>
+              <label class="field-label" for="quizCatSelect">題型分類</label>
+              <select id="quizCatSelect" class="select-input">
+                <option value="all">全部題型綜合</option>
+                <option value="vocab">單字與片語 (Vocabulary)</option>
+                <option value="grammar">文法與句構 (Grammar &amp; Structure)</option>
+                <option value="cloze">克漏字 (Cloze Test)</option>
+                <option value="reading">閱讀測驗 (Reading Comprehension)</option>
+                <option value="mistakes">🔥 我的錯題本（專攻弱點）</option>
+              </select>
+            </div>
+            <div class="btn-grid-2">
+              <div>
+                <label class="field-label" for="quizDiffSelect">難度等級</label>
+                <select id="quizDiffSelect" class="select-input">
+                  <option value="all">全部難度</option>
+                  <option value="1">L1 基礎必拿</option>
+                  <option value="2">L2 台大核心</option>
+                  <option value="3">L3 高階拉分</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="quizCountSelect">測驗題數</label>
+                <select id="quizCountSelect" class="select-input">
+                  <option value="10">10 題</option>
+                  <option value="15">15 題</option>
+                  <option value="20" selected>20 題</option>
+                  <option value="30">30 題</option>
+                  <option value="999">全部題目</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">詳解顯示方式</label>
+              <div class="seg-group seg-group-2" id="quizFeedbackModeGroup">
+                <button class="seg-btn active" data-qmode="instant" type="button">即時看詳解<small>答完每題立刻學</small></button>
+                <button class="seg-btn" data-qmode="exam" type="button">考完統一批改<small>模擬真實考場</small></button>
+              </div>
+            </div>
+            <button id="startCustomQuizBtn" class="btn btn-primary" type="button">開始自主測驗</button>
+          </div>
+
+          <div class="surface-card stack-sm">
+            <h3 class="card-heading" style="margin:0;">📄 歷屆原卷完整模擬考（9 份）</h3>
+            <p class="body-muted">點擊任一份考卷即可開始該年度完整 50 題模擬測驗。</p>
+            <div id="examPaperGrid" class="exam-grid"></div>
+          </div>
+        </div>
+
+        <!-- Quiz Runner -->
+        <div id="quiz-runner" class="stack-md hidden">
+          <div class="row-between">
+            <button id="exitQuizBtn" class="btn btn-secondary btn-sm" type="button">← 結束測驗</button>
+            <span class="badge badge-accent" id="quizProgressLabel">1 / 20</span>
+            <span class="body-muted" id="quizTimerLabel" style="font-variant-numeric:tabular-nums;">00:00</span>
+          </div>
+          <div class="timer-bar-track">
+            <div id="quizProgressFill" class="timer-bar-fill" style="width:5%; background:var(--accent);"></div>
+          </div>
+          <div class="surface-card stack-md">
+            <div class="row-between">
+              <span class="badge" id="quizQTag">115B · 單字</span>
+              <button id="quizBookmarkBtn" class="icon-chip" type="button">☆ 收藏錯題</button>
+            </div>
+            <div id="quizPassageBox" class="passage-box hidden"></div>
+            <p id="quizQuestionStem" class="question-stem"></p>
+            <div id="quizOptions" class="options-stack"></div>
+            <div id="quizExplainBox" class="explain-box hidden"></div>
+            <div class="btn-grid-2">
+              <button id="quizPrevBtn" class="btn btn-secondary" type="button">上一題</button>
+              <button id="quizNextBtn" class="btn btn-primary" type="button">下一題</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quiz Result -->
+        <div id="quiz-result" class="stack-md hidden">
+          <div class="surface-card stack-md" style="text-align:center;">
+            <div class="eyebrow">QUIZ REPORT</div>
+            <div id="quizScoreBig" style="font-size:44px; font-weight:900; color:var(--accent-text); line-height:1.1;">86 分</div>
+            <div id="quizScoreSub" class="body-muted">答對 43 / 50 題 · 用時 12:30</div>
+            <div id="quizCatBreakdown" class="stack-xs" style="text-align:left;"></div>
+            <div class="btn-grid-2">
+              <button id="quizRetryWrongBtn" class="btn btn-outline" type="button">重練本回錯題</button>
+              <button id="quizBackSetupBtn" class="btn btn-primary" type="button">返回測驗大廳</button>
+            </div>
+          </div>
+          <div class="surface-card stack-sm">
+            <h3 class="card-heading" style="margin:0;">逐題檢討與詳解</h3>
+            <div id="quizReviewList" class="stack-sm"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: RECORDS (戰績與排行) ==================== -->
+      <section id="view-records" class="view" aria-label="戰績與排行">
+        <div class="stack-md">
+          <div class="row-between">
+            <div>
+              <h2 class="section-title">對戰紀錄與排行榜</h2>
+              <p class="body-muted">追蹤勝率、弱項與雲端積分排行</p>
+            </div>
+            <button id="switchAccountBtn" class="btn btn-secondary btn-sm" type="button">切換帳號</button>
+          </div>
+
+          <div class="metric-grid">
+            <div class="metric-box">
+              <div class="metric-val" id="statMatches">0</div>
+              <div class="metric-label">對戰場次</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val" id="statWinRate">0%</div>
+              <div class="metric-label">勝率</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val" id="statBestScore">0</div>
+              <div class="metric-label">最高戰分</div>
+            </div>
+          </div>
+
+          <div class="surface-card stack-sm">
+            <div class="row-between">
+              <h3 class="card-heading" style="margin:0;">⚔️ 最近對戰紀錄</h3>
+              <span class="badge" id="historySyncBadge">雲端同步</span>
+            </div>
+            <div id="battleHistoryList" class="stack-sm">
+              <p class="body-muted">尚無對戰紀錄，快去「對戰」打一場吧！</p>
+            </div>
+          </div>
+
+          <div class="surface-card stack-sm">
+            <div class="row-between">
+              <h3 class="card-heading" style="margin:0;">🏆 雲端積分排行榜</h3>
+              <button id="refreshLeaderboardBtn" class="btn btn-secondary btn-sm" type="button">重新整理</button>
+            </div>
+            <div id="leaderboardList" class="stack-sm">
+              <p class="body-muted">載入排行榜中…</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== BOTTOM NAVIGATION ==================== -->
+    <nav class="bottom-nav" aria-label="主導覽列">
+      <div class="bottom-nav-inner">
+        <button class="nav-btn active" data-tab="battle" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5L18 3h3v3l-3.5 3.5"/></svg>
+          <span>對戰</span>
+        </button>
+        <button class="nav-btn" data-tab="study" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>學習</span>
+        </button>
+        <button class="nav-btn" data-tab="quiz" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>測驗</span>
+        </button>
+        <button class="nav-btn" data-tab="records" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+          <span>戰績</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== LOGIN MODAL (免綁 Google PWA 登入) ==================== -->
+  <div id="loginModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="modal-card stack-md">
+      <div>
+        <div class="eyebrow">PWA QUICK LOGIN · 免綁定 GOOGLE</div>
+        <h2 id="loginTitle" style="margin:4px 0 6px; font-size:21px;">建立或登入戰士檔案</h2>
+        <p class="body-muted">輸入暱稱與 4 位數 PIN 碼即可保存對戰紀錄與排行榜，換手機輸入相同組合就能同步！</p>
+      </div>
+      <div>
+        <label class="field-label">選擇頭像</label>
+        <div class="avatar-grid" id="avatarGrid">
+          <button type="button" class="avatar-opt active" data-avatar="🎓">🎓</button>
+          <button type="button" class="avatar-opt" data-avatar="🦉">🦉</button>
+          <button type="button" class="avatar-opt" data-avatar="🔥">🔥</button>
+          <button type="button" class="avatar-opt" data-avatar="⚡">⚡</button>
+          <button type="button" class="avatar-opt" data-avatar="🦊">🦊</button>
+          <button type="button" class="avatar-opt" data-avatar="🏆">🏆</button>
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="loginNickname">玩家暱稱</label>
+        <input id="loginNickname" class="text-input" type="text" maxlength="16" placeholder="例如：台大上榜王" />
+      </div>
+      <div>
+        <label class="field-label" for="loginPin">4 位數專屬 PIN 碼（跨裝置登入用）</label>
+        <input id="loginPin" class="text-input" type="password" inputmode="numeric" maxlength="4" placeholder="例如：8888" />
+      </div>
+      <button id="loginSubmitBtn" class="btn btn-primary" type="button">進入競技場</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Firebase Compat SDK (Lightweight CDN for GitHub Pages static PWA) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+
+  <!-- App Data & Logic -->
+  <script src="data/study-guides.js"></script>
+  <script src="data/exam-bank.js"></script>
+  <script src="data/vocab-bank.js"></script>
+  <script src="firebase-service.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
