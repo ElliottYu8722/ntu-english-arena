@@ -806,6 +806,36 @@ button, a, input, select, textarea {
 
 .explain-box strong { color: var(--text); }
 
+.review-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.review-opt {
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.review-opt.is-correct {
+  border-color: var(--matcha-border);
+  background: var(--matcha-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.review-opt.is-wrong {
+  border-color: var(--shu-border);
+  background: var(--shu-soft);
+  color: var(--text);
+}
+
 /* ==================== CODE DISPLAY ==================== */
 .code-display {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -111,6 +111,17 @@
     return escapeHtml(str).replace(/\*\*(.+?)\*\*/g, '<mark class="stem-highlight">$1</mark>');
   }
 
+  function renderReviewOptionsHtml(q, chosenIdx) {
+    const letters = ['A', 'B', 'C', 'D'];
+    return `<div class="review-opts">${q.options.map((opt, i) => {
+      const isAns = i === q.answer;
+      const isChosenWrong = i === chosenIdx && !isAns;
+      const cls = isAns ? 'is-correct' : (isChosenWrong ? 'is-wrong' : '');
+      const tag = isAns ? '（正解）' : (isChosenWrong ? '（你的選擇）' : '');
+      return `<div class="review-opt ${cls}">(${letters[i]}) ${escapeHtml(opt)}${tag}</div>`;
+    }).join('')}</div>`;
+  }
+
   function getQuestions() {
     return (window.NTU_EXAM_BANK && window.NTU_EXAM_BANK.questions) || [];
   }
@@ -989,18 +1000,14 @@
       });
     }
 
-    const letters = ['A', 'B', 'C', 'D'];
     $('battleReviewList').innerHTML = state.battleAnswers.map((item, idx) => `
       <div class="explain-box">
         <div class="row-between" style="margin-bottom:4px;">
           <strong>#${idx + 1} · ${escapeHtml(item.q.examLabel || item.q.exam)}</strong>
-          <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : '錯誤'}</span>
+          <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : (item.chosen < 0 ? '未作答' : '錯誤')}</span>
         </div>
-        <div style="color:var(--text); margin-bottom:6px;">${formatStemHtml(item.q.question)}</div>
-        <div style="font-size:12.5px; margin-bottom:4px;">
-          正解：<strong>(${letters[item.q.answer]}) ${escapeHtml(item.q.options[item.q.answer])}</strong>
-          ${!item.isCorrect ? ` ｜ 你的作答：${item.chosen >= 0 ? `(${letters[item.chosen]}) ${escapeHtml(item.q.options[item.chosen])}` : '未作答'}` : ''}
-        </div>
+        <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(item.q.question)}</div>
+        ${renderReviewOptionsHtml(item.q, item.chosen)}
         <div>${escapeHtml(item.q.explanation || '')}</div>
       </div>
     `).join('');
@@ -1420,7 +1427,6 @@
       </div>
     `).join('');
 
-    const letters = ['A', 'B', 'C', 'D'];
     $('quizReviewList').innerHTML = state.quizQuestions.map((q, idx) => {
       const chosen = state.quizAnswers[q.id];
       const ok = chosen === q.answer;
@@ -1428,13 +1434,10 @@
         <div class="explain-box">
           <div class="row-between" style="margin-bottom:4px;">
             <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
-            <span class="badge ${ok ? 'badge-matcha' : 'badge-shu'}">${ok ? '正確' : '錯誤'}</span>
+            <span class="badge ${ok ? 'badge-matcha' : 'badge-shu'}">${ok ? '正確' : (chosen === undefined ? '未作答' : '錯誤')}</span>
           </div>
-          <div style="color:var(--text); margin-bottom:6px;">${formatStemHtml(q.question)}</div>
-          <div style="font-size:12.5px; margin-bottom:4px;">
-            正解：<strong>(${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</strong>
-            ${!ok ? ` ｜ 你的作答：${chosen !== undefined ? `(${letters[chosen]}) ${escapeHtml(q.options[chosen])}` : '未作答'}` : ''}
-          </div>
+          <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(q.question)}</div>
+          ${renderReviewOptionsHtml(q, chosen !== undefined ? chosen : -1)}
           <div>${escapeHtml(q.explanation || '')}</div>
         </div>
       `;
@@ -1564,7 +1567,6 @@
       saveBtn.classList.remove('hidden');
       const qMap = getQuestionMap();
       const pMap = getPassageMap();
-      const letters = ['A', 'B', 'C', 'D'];
       listEl.innerHTML = items.map((it, idx) => {
         const q = qMap[it.qid];
         if (!q) return '';
@@ -1573,14 +1575,11 @@
           <div class="explain-box stack-xs">
             <div class="row-between">
               <strong>#${idx + 1} · ${escapeHtml(q.examLabel || q.exam)} Q${q.num}</strong>
-              <span class="badge ${it.isCorrect ? 'badge-matcha' : 'badge-shu'}">${it.isCorrect ? '正確' : '錯誤'}</span>
+              <span class="badge ${it.isCorrect ? 'badge-matcha' : 'badge-shu'}">${it.isCorrect ? '正確' : (it.chosen < 0 ? '未作答' : '錯誤')}</span>
             </div>
             ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${escapeHtml(passage.text)}</div></details>` : ''}
             <div style="color:var(--text);">${formatStemHtml(q.question)}</div>
-            <div style="font-size:12.5px;">
-              正解：<strong>(${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</strong>
-              ${!it.isCorrect ? ` ｜ 當時作答：${it.chosen >= 0 ? `(${letters[it.chosen]}) ${escapeHtml(q.options[it.chosen])}` : '未作答'}` : ''}
-            </div>
+            ${renderReviewOptionsHtml(q, it.chosen)}
             <div>${escapeHtml(q.explanation || '')}</div>
           </div>
         `;
