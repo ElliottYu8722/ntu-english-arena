@@ -47,6 +47,7 @@
 
     // Battle config
     battleMode: 'pvp',
+    battleRule: 'pressure',
     battleCount: 10,
     battleTime: 20,
     aiLevel: 'medium',
@@ -579,7 +580,7 @@
             <span class="hanko-seal">${escapeHtml(inv.fromSeal || '友')}</span>
             <div>
               <strong style="font-size:14px;">${escapeHtml(inv.fromName || '好友')} 邀請你即時對戰</strong>
-              <div class="body-muted">${escapeHtml(s.categoryLabel || '綜合')} · ${s.count || 10} 題 · 每題 ${s.timeLimit || 20} 秒</div>
+              <div class="body-muted">${escapeHtml(s.categoryLabel || '綜合')} · ${s.count || 10} 題 · ${s.rule === 'count_only' || !s.timeLimit ? '純題數模式（不限時）' : `壓力賽・每題 ${s.timeLimit} 秒`}</div>
             </div>
           </div>
           <span class="badge badge-shu">對戰邀請</span>
@@ -660,8 +661,9 @@
       return;
     }
     const settings = {
+      rule: state.battleRule,
       count: picked.length,
-      timeLimit: state.battleTime,
+      timeLimit: state.battleRule === 'pressure' ? state.battleTime : 0,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
     };
@@ -928,6 +930,14 @@
       });
     });
 
+    $('battleRuleGroup').querySelectorAll('.seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.battleRule = b.dataset.brule;
+        $('battleRuleGroup').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        $('battleTimeSection').classList.toggle('hidden', state.battleRule !== 'pressure');
+      });
+    });
+
     $('battleCountGroup').querySelectorAll('.seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.battleCount = Number(b.dataset.bcount);
@@ -1030,8 +1040,9 @@
     const picked = pickFreshBattleQuestions(pool, state.battleCount);
     if (!picked.length) { showToast('此分類暫無題目'); return; }
     const settings = {
+      rule: state.battleRule,
       count: picked.length,
-      timeLimit: state.battleTime,
+      timeLimit: state.battleRule === 'pressure' ? state.battleTime : 0,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
     };
@@ -1083,7 +1094,7 @@
       $('lobbySettingsSummary').innerHTML = `
         <span class="badge badge-accent">${escapeHtml(s.categoryLabel || '綜合')}</span>
         <span class="badge">${s.count || 10} 題</span>
-        <span class="badge">每題 ${s.timeLimit || 20} 秒</span>
+        <span class="badge ${s.rule === 'count_only' || !s.timeLimit ? 'badge-matcha' : 'badge-shu'}">${s.rule === 'count_only' || !s.timeLimit ? '純題數模式・不限時' : `壓力賽・每題 ${s.timeLimit} 秒`}</span>
       `;
 
       const host = room.host;
@@ -1137,8 +1148,11 @@
         state.lastBattleIds = new Set(qs.map((q) => q.id));
         qs.forEach((q) => state.recentBattleIds.add(q.id));
         state.battleMode = 'pvp';
+        state.battleRule = s.rule || (s.timeLimit === 0 ? 'count_only' : 'pressure');
         state.battleCount = s.count || qs.length;
-        state.battleTime = s.timeLimit || 20;
+        if (state.battleRule === 'pressure' && s.timeLimit > 0) {
+          state.battleTime = s.timeLimit;
+        }
         startBattleSession(qs, s);
       }
     });
@@ -1169,8 +1183,9 @@
       finished: false
     };
     startBattleSession(picked, {
+      rule: state.battleRule,
       count: picked.length,
-      timeLimit: state.battleTime,
+      timeLimit: state.battleRule === 'pressure' ? state.battleTime : 0,
       category: cat,
       categoryLabel: getCategoryLabel(cat)
     });
@@ -1179,6 +1194,7 @@
   function startBattleSession(questions, settings) {
     state.battleQuestions = questions;
     state.battleSettings = settings;
+    state.battleRule = settings.rule || (settings.timeLimit === 0 ? 'count_only' : 'pressure');
     state.battleIndex = 0;
     state.battleScore = 0;
     state.battleCorrect = 0;
@@ -1190,7 +1206,7 @@
     showBattleScreen('battle-arena');
     $('hudMyName').textContent = state.user.name;
     $('hudMyScore').textContent = '0';
-    $('hudMyMeta').textContent = '連擊 0';
+    $('hudMyMeta').textContent = state.battleRule === 'count_only' ? '答對 0 題' : '連擊 0';
     updateOpponentHud();
     renderBattleQuestion();
   }
@@ -1210,8 +1226,9 @@
     const q = state.battleQuestions[state.battleIndex];
     if (!q) { finishBattle(); return; }
 
+    const activeTimeLimit = (state.battleSettings && state.battleSettings.timeLimit) || state.battleTime || 20;
     state.battleLocked = false;
-    state.battleTimeLeft = state.battleTime;
+    state.battleTimeLeft = activeTimeLimit;
     $('hudProgress').textContent = `${state.battleIndex + 1} / ${state.battleQuestions.length}`;
     $('battleQMeta').textContent = `${q.examLabel || q.exam} · ${CAT_LABELS[q.category] || q.category}`;
     syncBookmarkButtonEl($('battleBookmarkBtn'), q.id);
@@ -1241,19 +1258,32 @@
       optsEl.appendChild(btn);
     });
 
-    updateTimerUI();
-    state.battleTimerId = setInterval(() => {
-      state.battleTimeLeft = Math.max(0, +(state.battleTimeLeft - 0.2).toFixed(1));
+    if (state.battleRule === 'pressure') {
       updateTimerUI();
-      if (state.battleTimeLeft <= 0) {
-        clearInterval(state.battleTimerId);
-        handleBattleAnswer(-1);
-      }
-    }, 200);
+      state.battleTimerId = setInterval(() => {
+        state.battleTimeLeft = Math.max(0, +(state.battleTimeLeft - 0.2).toFixed(1));
+        updateTimerUI();
+        if (state.battleTimeLeft <= 0) {
+          clearInterval(state.battleTimerId);
+          handleBattleAnswer(-1);
+        }
+      }, 200);
 
-    if (state.battleMode === 'ai') {
-      const aiDelayMs = Math.min(state.battleTime * 800, 2200 + Math.random() * (state.battleTime * 420));
-      state.aiTimerId = setTimeout(() => simulateAiStep(state.battleIndex, aiDelayMs / 1000), aiDelayMs);
+      if (state.battleMode === 'ai') {
+        const aiDelayMs = Math.min(state.battleTime * 800, 2200 + Math.random() * (state.battleTime * 420));
+        state.aiTimerId = setTimeout(() => simulateAiStep(state.battleIndex, aiDelayMs / 1000), aiDelayMs);
+      }
+    } else {
+      // Pure count mode: no per-question countdown timeout
+      const fill = $('battleTimerFill');
+      fill.classList.remove('warn', 'danger');
+      fill.style.width = `${Math.round(((state.battleIndex + 1) / state.battleQuestions.length) * 100)}%`;
+      $('battleTimerText').textContent = '純題數・不限時';
+
+      if (state.battleMode === 'ai') {
+        const aiDelayMs = 2600 + Math.random() * 2600;
+        state.aiTimerId = setTimeout(() => simulateAiStep(state.battleIndex, aiDelayMs / 1000), aiDelayMs);
+      }
     }
   }
 
@@ -1265,9 +1295,13 @@
     if (isHit) {
       state.oppState.correct++;
       state.oppState.combo = (state.oppState.combo || 0) + 1;
-      const rem = Math.max(0, state.battleTime - usedSec);
-      const pts = 100 + Math.round((rem / state.battleTime) * 60) + Math.min(state.oppState.combo - 1, 5) * 15;
-      state.oppState.score += pts;
+      if (state.battleRule === 'count_only') {
+        state.oppState.score += 100;
+      } else {
+        const rem = Math.max(0, state.battleTime - usedSec);
+        const pts = 100 + Math.round((rem / state.battleTime) * 60) + Math.min(state.oppState.combo - 1, 5) * 15;
+        state.oppState.score += pts;
+      }
     } else {
       state.oppState.combo = 0;
     }
@@ -1296,9 +1330,13 @@
     if (isCorrect) {
       state.battleCorrect++;
       state.battleCombo++;
-      const speedBonus = Math.round((state.battleTimeLeft / state.battleTime) * 60);
-      const comboBonus = Math.min(state.battleCombo - 1, 5) * 15;
-      state.battleScore += 100 + speedBonus + comboBonus;
+      if (state.battleRule === 'count_only') {
+        state.battleScore += 100;
+      } else {
+        const speedBonus = Math.round((state.battleTimeLeft / state.battleTime) * 60);
+        const comboBonus = Math.min(state.battleCombo - 1, 5) * 15;
+        state.battleScore += 100 + speedBonus + comboBonus;
+      }
     } else {
       state.battleCombo = 0;
       state.mistakes.add(q.id);
@@ -1320,7 +1358,9 @@
     });
 
     $('hudMyScore').textContent = String(state.battleScore);
-    $('hudMyMeta').textContent = `連擊 ${state.battleCombo}`;
+    $('hudMyMeta').textContent = state.battleRule === 'count_only'
+      ? `答對 ${state.battleCorrect} 題`
+      : `連擊 ${state.battleCombo}`;
 
     const fb = $('battleFeedbackBox');
     const verdict = isCorrect ? '答對' : (choiceIdx === -1 ? '逾時未答' : '答錯');
@@ -1399,13 +1439,14 @@
       window.ArenaCloud.recordMatch(state.user, {
         timestamp: Date.now(),
         mode: state.battleMode,
+        rule: settings.rule || state.battleRule || 'pressure',
         outcome,
         myScore: state.battleScore,
         oppScore: opp.score || 0,
         oppName: opp.name || '對手',
         myAcc,
         count: total,
-        timeLimit: settings.timeLimit || state.battleTime,
+        timeLimit: (settings.rule === 'count_only' || state.battleRule === 'count_only') ? 0 : (settings.timeLimit || state.battleTime),
         categoryLabel: settings.categoryLabel || '綜合',
         items: state.battleAnswers.map((a) => ({
           qid: a.q.id,
@@ -2089,7 +2130,7 @@
             <div class="row-between">
               <div class="stack-xs" style="gap:2px;">
                 <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(h.oppName || '對手')}</strong></div>
-                <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${h.timeLimit} 秒 · ${timeStr}</div>
+                <div class="body-muted" style="font-size:11.5px;">${escapeHtml(h.categoryLabel || '綜合')} · ${h.count} 題 / ${h.rule === 'count_only' || !h.timeLimit ? '純題數不限時' : `壓力賽 ${h.timeLimit} 秒`} · ${timeStr}</div>
               </div>
               <div style="text-align:right;">
                 <strong style="font-family:var(--font-serif); font-size:17px; color:var(--accent-text);">${h.myScore}</strong>
@@ -2223,7 +2264,7 @@
       $('historyReviewMeta').innerHTML = `
         <div>
           <div><span class="badge ${badgeCls}">${badgeTxt}</span> <strong>vs ${escapeHtml(record.oppName || '對手')}</strong></div>
-          <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${record.timeLimit} 秒 · ${timeStr}</div>
+          <div class="body-muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(record.categoryLabel || '綜合')} · ${record.count} 題 / ${record.rule === 'count_only' || !record.timeLimit ? '純題數不限時' : `壓力賽 ${record.timeLimit} 秒`} · ${timeStr}</div>
         </div>
         <div style="text-align:right;">
           <strong style="font-family:var(--font-serif); font-size:18px; color:var(--accent-text);">${record.myScore} : ${record.oppScore}</strong>

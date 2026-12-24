@@ -63,7 +63,21 @@
                 </button>
                 <button class="seg-btn" data-bmode="ai" type="button">
                   單人模擬對戰
-                  <small>高壓計時自主特訓</small>
+                  <small>自主特訓對決</small>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="field-label">比賽方式</label>
+              <div class="seg-group seg-group-2" id="battleRuleGroup">
+                <button class="seg-btn active" data-brule="pressure" type="button">
+                  壓力賽模式
+                  <small>單題限時・速度連擊搶分</small>
+                </button>
+                <button class="seg-btn" data-brule="count_only" type="button">
+                  純題數模式
+                  <small>不限秒數・純比答對題數</small>
                 </button>
               </div>
             </div>
@@ -77,7 +91,7 @@
               </div>
             </div>
 
-            <div>
+            <div id="battleTimeSection">
               <label class="field-label">每題限時</label>
               <div class="seg-group" id="battleTimeGroup">
                 <button class="seg-btn" data-btime="15" type="button">15 秒<small>極速直覺</small></button>
