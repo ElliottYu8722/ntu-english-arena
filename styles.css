@@ -836,6 +836,16 @@ button, a, input, select, textarea {
   color: var(--text);
 }
 
+.stem-trans {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin: 4px 0 6px;
+}
+
 /* ==================== CODE DISPLAY ==================== */
 .code-display {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

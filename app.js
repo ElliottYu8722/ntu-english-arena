@@ -911,7 +911,8 @@
 
     const fb = $('battleFeedbackBox');
     const verdict = isCorrect ? '答對' : (choiceIdx === -1 ? '逾時未答' : '答錯');
-    fb.innerHTML = `<strong>${verdict}</strong>｜${escapeHtml(q.explanation || '')}`;
+    const transHtml = q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : '';
+    fb.innerHTML = `<strong>${verdict}</strong>｜${escapeHtml(q.explanation || '')}${transHtml}`;
     fb.classList.remove('hidden');
 
     if (state.battleMode === 'pvp' && state.roomCode && state.roomRole) {
@@ -1007,6 +1008,7 @@
           <span class="badge ${item.isCorrect ? 'badge-matcha' : 'badge-shu'}">${item.isCorrect ? '正確' : (item.chosen < 0 ? '未作答' : '錯誤')}</span>
         </div>
         <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(item.q.question)}</div>
+        ${item.q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(item.q.translation)}</div>` : ''}
         ${renderReviewOptionsHtml(item.q, item.chosen)}
         <div>${escapeHtml(item.q.explanation || '')}</div>
       </div>
@@ -1380,7 +1382,8 @@
 
     const expBox = $('quizExplainBox');
     if (showInstant) {
-      expBox.innerHTML = `<strong>${chosen === q.answer ? '正確' : '錯誤'}</strong>｜正解為 (${letters[q.answer]})。<br>${escapeHtml(q.explanation || '')}`;
+      const transHtml = q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : '';
+      expBox.innerHTML = `<strong>${chosen === q.answer ? '正確' : '錯誤'}</strong>｜正解為 (${letters[q.answer]})。${transHtml}<div style="margin-top:4px;">${escapeHtml(q.explanation || '')}</div>`;
       expBox.classList.remove('hidden');
     } else {
       expBox.classList.add('hidden');
@@ -1437,6 +1440,7 @@
             <span class="badge ${ok ? 'badge-matcha' : 'badge-shu'}">${ok ? '正確' : (chosen === undefined ? '未作答' : '錯誤')}</span>
           </div>
           <div style="color:var(--text); margin-bottom:4px;">${formatStemHtml(q.question)}</div>
+          ${q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : ''}
           ${renderReviewOptionsHtml(q, chosen !== undefined ? chosen : -1)}
           <div>${escapeHtml(q.explanation || '')}</div>
         </div>
@@ -1579,6 +1583,7 @@
             </div>
             ${passage ? `<details style="font-size:12px;"><summary style="cursor:pointer; color:var(--accent-text);">展開原文章（${escapeHtml(passage.title || 'Passage')}）</summary><div class="passage-box" style="margin-top:6px;">${escapeHtml(passage.text)}</div></details>` : ''}
             <div style="color:var(--text);">${formatStemHtml(q.question)}</div>
+            ${q.translation ? `<div class="stem-trans">翻譯：${escapeHtml(q.translation)}</div>` : ''}
             ${renderReviewOptionsHtml(q, it.chosen)}
             <div>${escapeHtml(q.explanation || '')}</div>
           </div>
