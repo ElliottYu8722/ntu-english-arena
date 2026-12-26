@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ntu-eng-arena-v12';
+const CACHE_NAME = 'ntu-eng-arena-v13';
 const ASSETS = [
   './',
   './index.html',

@@ -1532,7 +1532,8 @@
       state.accent = state.accent === 'en-US' ? 'en-GB' : 'en-US';
       safeSetItem(STORAGE_KEYS.accent, state.accent);
       $('accentLabel').textContent = state.accent === 'en-GB' ? 'UK' : 'US';
-      showToast(`發音已切換為${state.accent === 'en-GB' ? '英式 (UK)' : '美式 (US)'}`);
+      renderVocabList();
+      showToast(`發音與音標已切換為${state.accent === 'en-GB' ? '英式 (UK)' : '美式 (US)'}`);
     });
 
     $('studySubTabs').querySelectorAll('.seg-btn').forEach((b) => {
@@ -1751,12 +1752,17 @@
       const lb = LEVEL_BADGE[v.level] || LEVEL_BADGE[2];
       const isMastered = state.masteredVocab.has(v.word);
       const isSaved = state.savedVocab.has(v.word);
+      const ipaText = state.accent === 'en-GB' ? (v.ipaUK || v.ipaUS || '') : (v.ipaUS || v.ipaUK || '');
+      const ipaTag = state.accent === 'en-GB' ? 'UK' : 'US';
       return `
         <div class="vocab-card" data-word="${escapeHtml(v.word)}">
-          <div class="row-between">
-            <div>
-              <span class="vocab-word">${escapeHtml(v.word)}</span>
-              <span class="vocab-pos">${escapeHtml(v.pos || '')}</span>
+          <div class="row-between" style="align-items:flex-start;">
+            <div style="min-width:0;">
+              <div>
+                <span class="vocab-word">${escapeHtml(v.word)}</span>
+                <span class="vocab-pos">${escapeHtml(v.pos || '')}</span>
+              </div>
+              ${ipaText ? `<div class="vocab-ipa v-ipa-speak" title="點擊朗讀">${ipaTag} ${escapeHtml(ipaText)}</div>` : ''}
             </div>
             <div class="row-wrap" style="gap:5px;">
               <button class="icon-chip v-speak-btn" type="button" title="發音" aria-label="發音">
@@ -1782,6 +1788,7 @@
     container.querySelectorAll('.vocab-card').forEach((card) => {
       const word = card.dataset.word;
       card.querySelector('.v-speak-btn').addEventListener('click', () => speakWord(word));
+      card.querySelector('.v-ipa-speak')?.addEventListener('click', () => speakWord(word));
       card.querySelector('.v-save-btn').addEventListener('click', () => {
         if (state.savedVocab.has(word)) state.savedVocab.delete(word);
         else state.savedVocab.add(word);

@@ -966,6 +966,17 @@ button, a, input, select, textarea {
   margin-left: 6px;
 }
 
+.vocab-ipa {
+  display: inline-block;
+  margin-top: 2px;
+  font-family: "Lucida Sans Unicode", "Arial Unicode MS", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
 .vocab-meaning {
   font-size: 14.5px;
   font-weight: 600;
